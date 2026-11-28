@@ -1,6 +1,7 @@
 package com.receiptmgr.app.data.export
 
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
+import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.domain.model.export.ExportTarget
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerPayloadMapper
@@ -15,7 +16,8 @@ import com.receiptmgr.app.domain.service.ReceiptTransport
 class DefaultInvoiceExportService(
     private val transport: ReceiptTransport,
     private val invoiceLocalDataSource: InvoiceLocalDataSource,
-    private val exportRecordRepository: ExportRecordRepository
+    private val exportRecordRepository: ExportRecordRepository,
+    private val detailSyncEngine: InvoiceDetailSyncEngine? = null
 ) : InvoiceExportService {
 
     override suspend fun exportToEquityTracker(
@@ -34,20 +36,21 @@ class DefaultInvoiceExportService(
         header: InvoiceHeader,
         exportMode: ExportMode
     ): ExportItemOutcome {
-        val cachedDetail = invoiceLocalDataSource.getInvoiceDetail(header.invNum)
-        val detailToExport = cachedDetail ?: InvoiceDetail(
-            invNum = header.invNum,
-            invPeriod = header.invPeriod,
-            sellerName = header.sellerName,
-            sellerBan = header.sellerBan,
-            sellerAddress = header.sellerAddress,
-            amount = header.amount,
-            invDate = header.invDate,
-            invoiceTime = header.invoiceTime,
-            cardNo = header.cardNo,
-            items = emptyList()
-        )
-        return exportToEquityTracker(detailToExport, exportMode)
+        val resolvedDetail = invoiceLocalDataSource.getInvoiceDetail(header.invNum)
+            ?: detailSyncEngine?.fetchDetailImmediately(header.invNum, header.invDate)?.getOrNull()
+            ?: InvoiceDetail(
+                invNum = header.invNum,
+                invPeriod = header.invPeriod,
+                sellerName = header.sellerName,
+                sellerBan = header.sellerBan,
+                sellerAddress = header.sellerAddress,
+                amount = header.amount,
+                invDate = header.invDate,
+                invoiceTime = header.invoiceTime,
+                cardNo = header.cardNo,
+                items = emptyList()
+            )
+        return exportToEquityTracker(resolvedDetail, exportMode)
     }
 
     override suspend fun exportBatchToEquityTracker(

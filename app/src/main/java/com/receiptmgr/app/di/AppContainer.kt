@@ -173,7 +173,8 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         DefaultInvoiceExportService(
             transport = receiptTransport,
             invoiceLocalDataSource = invoiceLocalDataSource,
-            exportRecordRepository = exportRecordRepository
+            exportRecordRepository = exportRecordRepository,
+            detailSyncEngine = invoiceDetailSyncEngine
         )
     }
 

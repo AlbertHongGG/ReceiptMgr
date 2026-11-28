@@ -5,6 +5,16 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
+ * 對接 EquityTracker 所需之營業人資訊值物件契約 (對齊 EquityTracker MerchantInfo)。
+ */
+@Serializable
+data class EquityTrackerMerchantInfoDto(
+    @SerialName("name") val name: String? = null,
+    @SerialName("taxId") val taxId: String? = null,
+    @SerialName("address") val address: String? = null
+)
+
+/**
  * 對接 EquityTracker 所需之消費品項明細資料傳輸契約 (DTO)。
  */
 @Serializable
@@ -15,15 +25,16 @@ data class EquityTrackerReceiptItemDto(
 )
 
 /**
- * 對接 EquityTracker 所需之收據整體資料傳輸契約 (Protocol v2 DTO)。
+ * 對接 EquityTracker 所需之收據整體資料傳輸契約 (Protocol v3 DTO)。
  *
- * @property idempotencyKey 選填之來源端冪等鍵（由 EquityTracker 搭配 callingPackage 組成複合主鍵）。
- *                          本 App 以發票號碼填入；無發票號碼之其他來源 App 可留空。
+ * - [title]：交易顯示標題（對應 EquityTracker `transactions.title`）。
+ * - [merchantInfo]：結構化營業人資訊（對應 `merchantName` / `taxId` / `address`）。
  */
 @Serializable
 data class EquityTrackerReceiptPayloadDto(
     @SerialName("idempotencyKey") val idempotencyKey: String? = null,
-    @SerialName("merchant") val merchant: String?,
+    @SerialName("title") val title: String,
+    @SerialName("merchantInfo") val merchantInfo: EquityTrackerMerchantInfoDto? = null,
     @SerialName("date") val date: String?,
     @SerialName("items") val items: List<EquityTrackerReceiptItemDto>
 )
@@ -89,16 +100,29 @@ data class BatchExportResult(
 object EquityTrackerPayloadMapper {
 
     /**
-     * 將 [InvoiceDetail] 轉換為符合 EquityTracker Protocol v2 規格的 [EquityTrackerReceiptPayloadDto]。
+     * 將 [InvoiceDetail] 轉換為符合 EquityTracker Protocol v3 規格的 [EquityTrackerReceiptPayloadDto]。
      */
     fun toDto(detail: InvoiceDetail): EquityTrackerReceiptPayloadDto {
         val isoDate = formatIsoDate(detail.invDate, detail.invoiceTime)
 
-        // 空品項保底機制：若發票無細項，以總額與商家合成單一項目，防止記帳軟體拒收
+        val normalizedName = detail.sellerName.trim().ifBlank { null }
+        val normalizedTaxId = detail.sellerBan.trim().ifBlank { null }
+        val normalizedAddress = detail.sellerAddress.trim().ifBlank { null }
+
+        val merchantInfo = if (normalizedName != null || normalizedTaxId != null || normalizedAddress != null) {
+            EquityTrackerMerchantInfoDto(
+                name = normalizedName,
+                taxId = normalizedTaxId,
+                address = normalizedAddress
+            )
+        } else {
+            null
+        }
+
         val items = if (detail.items.isEmpty()) {
             listOf(
                 EquityTrackerReceiptItemDto(
-                    name = detail.sellerName.ifBlank { "發票消費" },
+                    name = normalizedName ?: "發票消費",
                     amount = detail.amount.toDouble(),
                     quantity = 1
                 )
@@ -115,15 +139,13 @@ object EquityTrackerPayloadMapper {
 
         return EquityTrackerReceiptPayloadDto(
             idempotencyKey = detail.invNum.trim().uppercase().ifBlank { null },
-            merchant = detail.sellerName.ifBlank { "收據消費" },
+            title = normalizedName ?: "收據消費",
+            merchantInfo = merchantInfo,
             date = isoDate,
             items = items
         )
     }
 
-    /**
-     * 解析數量字串，確保為不小於 1 之正整數。
-     */
     fun parseQuantity(raw: String): Int {
         val cleaned = raw.trim()
         val asDouble = cleaned.toDoubleOrNull() ?: 1.0
@@ -131,9 +153,6 @@ object EquityTrackerPayloadMapper {
         return if (qty > 0) qty else 1
     }
 
-    /**
-     * 將 invDate 與 invoiceTime 正規化為標準 ISO-8601 (yyyy-MM-ddTHH:mm:ss)。
-     */
     fun formatIsoDate(date: String, time: String): String? {
         val d = date.trim()
         if (d.isBlank()) return null

@@ -31,7 +31,7 @@ class AndroidEquityTrackerTransport(
     companion object {
         const val TARGET_AUTHORITY = "com.jasonhong.equitytracker.receipt.import"
         const val METHOD_IMPORT_BATCH = "import_receipts_batch"
-        const val PROTOCOL_VERSION = 2
+        const val PROTOCOL_VERSION = 3
 
         private const val KEY_SCHEMA_VERSION = "schema_version"
         private const val KEY_PAYLOADS_JSON = "payloads_json"
