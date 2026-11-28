@@ -1,19 +1,24 @@
 package com.receiptmgr.app.di
 
 import android.content.Context
+import com.receiptmgr.app.data.backup.LocalInvoiceBackupService
 import com.receiptmgr.app.data.crypto.UiaGcmCipher
 import com.receiptmgr.app.data.crypto.UiaPacketCodec
 import com.receiptmgr.app.data.crypto.UpiJwtPacketCodec
+import com.receiptmgr.app.data.device.BatteryOptimizationHelper
 import com.receiptmgr.app.data.device.DeviceEnvironmentProvider
 import com.receiptmgr.app.data.export.AndroidEquityTrackerTransport
 import com.receiptmgr.app.data.export.DefaultInvoiceExportService
 import com.receiptmgr.app.data.network.UiaAuthApiClient
 import com.receiptmgr.app.data.network.UpiInvoiceApiClient
+import com.receiptmgr.app.data.notification.AndroidSystemNotifier
 import com.receiptmgr.app.data.repository.AuthRepositoryImpl
+import com.receiptmgr.app.data.repository.AutoSyncRepositoryImpl
 import com.receiptmgr.app.data.repository.ExportRecordRepositoryImpl
 import com.receiptmgr.app.data.repository.InvoiceRepositoryImpl
 import com.receiptmgr.app.data.repository.SettingsRepositoryImpl
 import com.receiptmgr.app.data.storage.ApiLogManager
+import com.receiptmgr.app.data.storage.AutoSyncDataStore
 import com.receiptmgr.app.data.storage.EncryptedSessionDataSource
 import com.receiptmgr.app.data.storage.ExportRecordLocalDataSource
 import com.receiptmgr.app.data.storage.ExportRecordLocalDataSourceImpl
@@ -24,12 +29,18 @@ import com.receiptmgr.app.data.storage.SettingsDataStore
 import com.receiptmgr.app.data.storage.db.InvoiceDatabaseHelper
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngineImpl
+import com.receiptmgr.app.data.worker.WorkManagerAutoSyncScheduler
 import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.repository.AutoSyncRepository
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
 import com.receiptmgr.app.domain.repository.SettingsRepository
+import com.receiptmgr.app.domain.service.AutoSyncScheduler
+import com.receiptmgr.app.domain.service.DailyInvoiceAutoSyncOrchestrator
+import com.receiptmgr.app.domain.service.InvoiceBackupService
 import com.receiptmgr.app.domain.service.InvoiceExportService
 import com.receiptmgr.app.domain.service.ReceiptTransport
+import com.receiptmgr.app.domain.service.SystemNotifier
 import com.receiptmgr.app.presentation.notification.NotificationController
 
 interface AppContainer {
@@ -42,6 +53,7 @@ interface AppContainer {
     val invoiceLocalDataSource: InvoiceLocalDataSource
     val invoiceDetailSyncEngine: InvoiceDetailSyncEngine
     val deviceEnvironmentProvider: DeviceEnvironmentProvider
+    val batteryOptimizationHelper: BatteryOptimizationHelper
     val uiaPacketCodec: UiaPacketCodec
     val uiaAuthApiClient: UiaAuthApiClient
     val authRepository: AuthRepository
@@ -51,6 +63,11 @@ interface AppContainer {
     val invoiceRepository: InvoiceRepository
     val exportRecordRepository: ExportRecordRepository
     val invoiceExportService: InvoiceExportService
+    val autoSyncRepository: AutoSyncRepository
+    val autoSyncScheduler: AutoSyncScheduler
+    val systemNotifier: SystemNotifier
+    val invoiceBackupService: InvoiceBackupService
+    val dailyInvoiceAutoSyncOrchestrator: DailyInvoiceAutoSyncOrchestrator
 }
 
 class DefaultAppContainer(private val context: Context) : AppContainer {
@@ -95,6 +112,10 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
 
     override val deviceEnvironmentProvider: DeviceEnvironmentProvider by lazy {
         DeviceEnvironmentProvider(context)
+    }
+
+    override val batteryOptimizationHelper: BatteryOptimizationHelper by lazy {
+        BatteryOptimizationHelper(context)
     }
 
     override val uiaPacketCodec: UiaPacketCodec by lazy {
@@ -153,6 +174,42 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             transport = receiptTransport,
             invoiceLocalDataSource = invoiceLocalDataSource,
             exportRecordRepository = exportRecordRepository
+        )
+    }
+
+    private val autoSyncDataStore: AutoSyncDataStore by lazy {
+        AutoSyncDataStore(context)
+    }
+
+    override val autoSyncRepository: AutoSyncRepository by lazy {
+        AutoSyncRepositoryImpl(autoSyncDataStore)
+    }
+
+    override val autoSyncScheduler: AutoSyncScheduler by lazy {
+        WorkManagerAutoSyncScheduler(context)
+    }
+
+    override val systemNotifier: SystemNotifier by lazy {
+        AndroidSystemNotifier(
+            context = context,
+            notificationLogManager = notificationLogManager
+        )
+    }
+
+    override val invoiceBackupService: InvoiceBackupService by lazy {
+        LocalInvoiceBackupService(context)
+    }
+
+    override val dailyInvoiceAutoSyncOrchestrator: DailyInvoiceAutoSyncOrchestrator by lazy {
+        DailyInvoiceAutoSyncOrchestrator(
+            autoSyncRepository = autoSyncRepository,
+            sessionDataSource = encryptedSessionDataSource,
+            invoiceRepository = invoiceRepository,
+            detailSyncEngine = invoiceDetailSyncEngine,
+            exportRecordRepository = exportRecordRepository,
+            backupService = invoiceBackupService,
+            invoiceExportService = invoiceExportService,
+            systemNotifier = systemNotifier
         )
     }
 }

@@ -33,6 +33,7 @@ class EquityTrackerPayloadMapperTest {
 
         val dto = EquityTrackerPayloadMapper.toDto(detail)
 
+        assertEquals("AB12345678", dto.idempotencyKey)
         assertEquals("全聯實業股份有限公司", dto.merchant)
         assertEquals("2026-11-10T14:35:20", dto.date)
         assertEquals(2, dto.items.size)

@@ -33,5 +33,6 @@ object AppColors {
 
     // 警示與危險
     val danger = Color(0xFFEF4444)
+    val warning = Color(0xFFF59E0B)
     val success = Color(0xFF10B981)
 }

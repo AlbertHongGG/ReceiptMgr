@@ -4,17 +4,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="com.jasonhong.equitytracker.permission.IMPORT_RECEIPTS" />
 
     <queries>
         <package android:name="com.jasonhong.equitytracker" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="equitytracker" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.SEND" />
-            <data android:mimeType="application/json" />
-        </intent>
+        <provider android:authorities="com.jasonhong.equitytracker.receipt.import" />
     </queries>
 
     <application

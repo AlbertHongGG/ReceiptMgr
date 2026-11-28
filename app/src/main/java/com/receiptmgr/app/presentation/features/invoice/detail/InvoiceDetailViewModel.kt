@@ -2,6 +2,7 @@ package com.receiptmgr.app.presentation.features.invoice.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
@@ -70,17 +71,17 @@ class InvoiceDetailViewModel(
      */
     fun exportToEquityTracker() {
         val detail = _uiState.value.detail ?: return
-        val wasAlreadyExported = _uiState.value.isExported
         viewModelScope.launch {
-            val success = invoiceExportService.exportToEquityTracker(detail)
-            if (success) {
-                if (wasAlreadyExported) {
-                    NotificationController.showSuccess("已重新傳送至 EquityTracker")
-                } else {
-                    NotificationController.showSuccess("已傳送至 EquityTracker")
+            when (val outcome = invoiceExportService.exportToEquityTracker(detail, notifyTargetApp = false)) {
+                is ExportItemOutcome.Imported -> {
+                    NotificationController.showSuccess("已匯入至 EquityTracker")
                 }
-            } else {
-                NotificationController.showError("尚未安裝 EquityTracker 記帳軟體")
+                is ExportItemOutcome.AlreadyExists -> {
+                    NotificationController.showInfo("此發票已存在於 EquityTracker")
+                }
+                is ExportItemOutcome.Failed -> {
+                    NotificationController.showError(outcome.reason)
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
 import com.receiptmgr.app.data.storage.SessionDataSource
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
+import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.UpiProtocolException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -162,6 +163,80 @@ class InvoiceDetailSyncEngineImpl(
             localDataSource.saveInvoiceDetail(detail)
             detail
         }
+    }
+
+    override suspend fun syncDetailsFor(invoices: List<InvoiceHeader>): DetailSyncBatchReport = withContext(Dispatchers.IO) {
+        if (invoices.isEmpty()) {
+            return@withContext DetailSyncBatchReport(
+                syncedDetails = emptyList(),
+                failedInvNums = emptyList()
+            )
+        }
+
+        val syncedDetails = ArrayList<InvoiceDetail>(invoices.size)
+        val failedInvNums = mutableListOf<String>()
+        var consecutiveFailures = 0
+
+        for (header in invoices) {
+            val cleanInvNum = header.invNum.trim().uppercase()
+
+            // 1. 優先命中本地已保存之完整明細
+            val cached = localDataSource.getInvoiceDetail(cleanInvNum)
+            if (cached != null) {
+                syncedDetails.add(cached)
+                continue
+            }
+
+            // 2. 檢查會話憑證
+            val session = sessionDataSource.getSession()
+            if (session == null || session.ssMe.isBlank() || session.isExpired) {
+                return@withContext DetailSyncBatchReport(
+                    syncedDetails = syncedDetails,
+                    failedInvNums = failedInvNums,
+                    sessionExpired = true
+                )
+            }
+
+            // 3. 若已達連續錯誤熔斷門檻，停止繼續請求並以表頭保底記錄為失敗清單
+            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                failedInvNums.add(cleanInvNum)
+                continue
+            }
+
+            val queryInvDate = header.invDate.trim().replace("-", "/")
+            val reqDto = UpiInvoiceDetailReqDto(
+                cardNo = session.barcode,
+                invNum = cleanInvNum,
+                invDate = queryInvDate
+            )
+
+            val result = upiApiClient.queryDetails(reqDto, session)
+            result.fold(
+                onSuccess = { detail ->
+                    consecutiveFailures = 0
+                    localDataSource.saveInvoiceDetail(detail)
+                    syncedDetails.add(detail)
+                },
+                onFailure = { error ->
+                    if (error is UpiProtocolException.SessionUnavailable) {
+                        return@withContext DetailSyncBatchReport(
+                            syncedDetails = syncedDetails,
+                            failedInvNums = failedInvNums,
+                            sessionExpired = true
+                        )
+                    }
+                    consecutiveFailures++
+                    failedInvNums.add(cleanInvNum)
+                }
+            )
+
+            delay(THROTTLE_DELAY_MS)
+        }
+
+        DetailSyncBatchReport(
+            syncedDetails = syncedDetails,
+            failedInvNums = failedInvNums
+        )
     }
 
     override fun cancelAll() {

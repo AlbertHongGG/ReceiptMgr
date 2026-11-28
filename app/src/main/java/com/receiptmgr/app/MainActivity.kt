@@ -95,9 +95,12 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val settingsViewModel = remember {
                                     SettingsViewModel(
-                                        appContainer.authRepository,
-                                        appContainer.settingsRepository,
-                                        appContainer.deviceEnvironmentProvider
+                                        authRepository = appContainer.authRepository,
+                                        settingsRepository = appContainer.settingsRepository,
+                                        autoSyncRepository = appContainer.autoSyncRepository,
+                                        autoSyncScheduler = appContainer.autoSyncScheduler,
+                                        deviceEnvironmentProvider = appContainer.deviceEnvironmentProvider,
+                                        batteryOptimizationHelper = appContainer.batteryOptimizationHelper
                                     )
                                 }
                                 val invoiceListViewModel = remember {

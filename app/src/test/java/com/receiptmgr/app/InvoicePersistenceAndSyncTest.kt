@@ -7,6 +7,7 @@ import com.receiptmgr.app.data.repository.InvoiceRepositoryImpl
 import com.receiptmgr.app.data.storage.ApiLogManager
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
 import com.receiptmgr.app.data.storage.SessionDataSource
+import com.receiptmgr.app.data.sync.DetailSyncBatchReport
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngineImpl
 import com.receiptmgr.app.data.sync.SyncEngineStatus
@@ -206,6 +207,11 @@ class InvoicePersistenceAndSyncTest {
                 localDataSource.saveInvoiceDetail(detail)
                 Result.success(detail)
             }
+        }
+
+        override suspend fun syncDetailsFor(invoices: List<InvoiceHeader>): DetailSyncBatchReport {
+            val details = invoices.mapNotNull { fetchDetailImmediately(it.invNum, it.invDate).getOrNull() }
+            return DetailSyncBatchReport(syncedDetails = details, failedInvNums = emptyList())
         }
 
         override val syncStatus: StateFlow<SyncEngineStatus> =

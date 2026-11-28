@@ -1,11 +1,16 @@
 package com.receiptmgr.app.domain.service
 
+import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerReceiptPayloadDto
 
 /**
- * 外部應用收據傳輸介面 (Port)。
- * 專責將已轉換之 Payload 傳遞給外部應用。
+ * 外部應用收據無頭批次傳輸介面 (Domain Port)。
+ * 支援同步送達回執 (ACK)，供手動匯出與背景自動排程統一使用。
  */
 interface ReceiptTransport {
-    fun send(payload: EquityTrackerReceiptPayloadDto): Boolean
+
+    suspend fun sendBatch(
+        payloads: List<EquityTrackerReceiptPayloadDto>,
+        notifyTargetApp: Boolean = false
+    ): BatchExportResult
 }

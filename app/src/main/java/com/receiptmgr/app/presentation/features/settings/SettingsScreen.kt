@@ -1,12 +1,13 @@
 package com.receiptmgr.app.presentation.features.settings
 
+import android.app.Activity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Fingerprint
@@ -14,11 +15,15 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,9 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.receiptmgr.app.domain.model.auth.SessionState
+import com.receiptmgr.app.domain.model.autosync.AutoSyncRunRecord
 import com.receiptmgr.app.presentation.components.AppSwitch
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
 import com.receiptmgr.app.presentation.components.NavigationBarsSafeSpacer
@@ -41,6 +50,9 @@ import com.receiptmgr.app.presentation.navigation.contract.LocalCupertinoNavigat
 import com.receiptmgr.app.presentation.navigation.model.AppRoute
 import com.receiptmgr.app.presentation.notification.NotificationController
 import com.receiptmgr.app.presentation.theme.AppColors
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsScreen(
@@ -48,12 +60,30 @@ fun SettingsScreen(
 ) {
     val navigator = LocalCupertinoNavigator.current
     val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     val sessionState by viewModel.sessionState.collectAsState()
     val apiLogging by viewModel.apiLoggingFlow.collectAsState()
     val notificationLogging by viewModel.notificationLoggingFlow.collectAsState()
+    val autoSyncConfig by viewModel.autoSyncConfigFlow.collectAsState()
+    val lastRunRecord by viewModel.lastRunRecordFlow.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
 
     var showClearSessionDrawer by remember { mutableStateOf(false) }
+    var showBatteryGuideSheet by remember { mutableStateOf(false) }
+    var showTimePickerSheet by remember { mutableStateOf(false) }
+
+    // 每次從系統電池設定返回時即時更新狀態
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBatteryStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     ImmersiveScaffold {
         Column(
@@ -61,7 +91,6 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            // 頂部大標題（右滑手勢退棧，零上一頁按鈕）
             PremiumConfigHeader(
                 title = "偏好設定",
                 subtitle = "SYSTEM CONFIGURATION"
@@ -111,7 +140,61 @@ fun SettingsScreen(
                 }
             }
 
-            // 第二分組：日誌稽核 (1:1 整合開關與跳轉)
+            // 第二分組：自動記帳排程
+            SettingsSection(title = "自動記帳排程") {
+                SettingsTile(
+                    icon = Icons.Default.Sync,
+                    iconColor = if (autoSyncConfig.enabled) AppColors.success else AppColors.primary,
+                    title = "每日自動備份與記帳",
+                    subtitle = if (autoSyncConfig.enabled) {
+                        val sinceLabel = formatBaselineDate(autoSyncConfig.baselineDate)
+                        "已啟用（僅同步 $sinceLabel 起之新發票）"
+                    } else {
+                        "每日定時檢查新發票、本地備份並自動匯入記帳軟體"
+                    },
+                    trailing = {
+                        AppSwitch(
+                            checked = autoSyncConfig.enabled,
+                            onCheckedChange = { viewModel.setAutoSyncEnabled(it) }
+                        )
+                    }
+                )
+                SettingsDivider()
+                SettingsTile(
+                    icon = Icons.Default.Schedule,
+                    iconColor = AppColors.primary,
+                    title = "排程執行時間",
+                    subtitle = "每日 ${autoSyncConfig.formattedTime}",
+                    onTap = { showTimePickerSheet = true }
+                )
+                SettingsDivider()
+                SettingsTile(
+                    icon = Icons.Default.BatteryChargingFull,
+                    iconColor = if (uiState.isBatteryUnrestricted) AppColors.success else AppColors.warning,
+                    title = "電池最佳化",
+                    subtitle = if (uiState.isBatteryUnrestricted) "已設置無限制" else "受系統限制（選用）",
+                    onTap = { showBatteryGuideSheet = true }
+                )
+                SettingsDivider()
+                SettingsTile(
+                    icon = Icons.Default.History,
+                    iconColor = AppColors.primary,
+                    title = "上次排程執行狀態",
+                    subtitle = formatLastRunSubtitle(lastRunRecord),
+                    onTap = { viewModel.triggerManualAutoSync() },
+                    trailing = {
+                        IconButton(onClick = { viewModel.triggerManualAutoSync() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "立即執行",
+                                tint = AppColors.primary
+                            )
+                        }
+                    }
+                )
+            }
+
+            // 第三分組：日誌稽核
             SettingsSection(title = "日誌稽核") {
                 SettingsTile(
                     icon = Icons.Default.History,
@@ -142,7 +225,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 第三分組：終端環境
+            // 第四分組：終端環境
             SettingsSection(title = "終端環境") {
                 SettingsTile(
                     icon = Icons.Default.Fingerprint,
@@ -188,7 +271,31 @@ fun SettingsScreen(
             NavigationBarsSafeSpacer()
         }
 
-        // 滑動確認清除抽屜
+        if (showBatteryGuideSheet) {
+            BatteryGuideBottomSheet(
+                isUnrestricted = uiState.isBatteryUnrestricted,
+                onRequestUnrestricted = {
+                    val activity = context as? Activity
+                    if (activity != null) {
+                        viewModel.requestIgnoreBatteryOptimizations(activity)
+                    }
+                },
+                onDismiss = { showBatteryGuideSheet = false }
+            )
+        }
+
+        if (showTimePickerSheet) {
+            AutoSyncTimePickerSheet(
+                initialHour = autoSyncConfig.scheduledHour,
+                initialMinute = autoSyncConfig.scheduledMinute,
+                onConfirm = { hour, minute ->
+                    viewModel.updateAutoSyncTime(hour, minute)
+                    showTimePickerSheet = false
+                },
+                onDismiss = { showTimePickerSheet = false }
+            )
+        }
+
         if (showClearSessionDrawer) {
             SwipeToConfirmDrawer(
                 title = "確認清除會話",
@@ -202,4 +309,17 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+private fun formatBaselineDate(baselineDate: String?): String {
+    if (baselineDate == null || baselineDate.length != 8) return "今日"
+    return "${baselineDate.substring(0, 4)}/${baselineDate.substring(4, 6)}/${baselineDate.substring(6, 8)}"
+}
+
+private fun formatLastRunSubtitle(record: AutoSyncRunRecord?): String {
+    if (record == null) return "尚未執行（點擊右側立即測試）"
+    val timeText = Instant.ofEpochMilli(record.executedAtEpochMillis)
+        .atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
+    return "$timeText · ${record.summaryMessage}"
 }

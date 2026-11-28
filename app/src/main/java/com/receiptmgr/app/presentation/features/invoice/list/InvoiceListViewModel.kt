@@ -2,6 +2,7 @@ package com.receiptmgr.app.presentation.features.invoice.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
@@ -174,18 +175,18 @@ class InvoiceListViewModel(
      * 將指定發票表頭直接匯出至 EquityTracker 自動記帳。
      */
     fun exportInvoice(invoice: InvoiceHeader) {
-        val wasAlreadyExported = _uiState.value.isInvoiceExported(invoice.invNum)
         viewModelScope.launch {
-            val success = invoiceExportService.exportToEquityTracker(invoice)
-            if (success) {
-                val sellerHint = invoice.sellerName.take(8)
-                if (wasAlreadyExported) {
-                    NotificationController.showSuccess("已重新傳送「$sellerHint」至 EquityTracker")
-                } else {
-                    NotificationController.showSuccess("已傳送「$sellerHint」至 EquityTracker")
+            val sellerHint = invoice.sellerName.take(8)
+            when (val outcome = invoiceExportService.exportToEquityTracker(invoice, notifyTargetApp = false)) {
+                is ExportItemOutcome.Imported -> {
+                    NotificationController.showSuccess("已匯入「$sellerHint」至 EquityTracker")
                 }
-            } else {
-                NotificationController.showError("尚未安裝 EquityTracker 記帳軟體")
+                is ExportItemOutcome.AlreadyExists -> {
+                    NotificationController.showInfo("「$sellerHint」已存在於 EquityTracker")
+                }
+                is ExportItemOutcome.Failed -> {
+                    NotificationController.showError(outcome.reason)
+                }
             }
         }
     }

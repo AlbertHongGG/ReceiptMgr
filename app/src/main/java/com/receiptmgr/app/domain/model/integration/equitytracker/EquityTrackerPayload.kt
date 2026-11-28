@@ -15,14 +15,63 @@ data class EquityTrackerReceiptItemDto(
 )
 
 /**
- * 對接 EquityTracker 所需之收據整體資料傳輸契約 (DTO)。
+ * 對接 EquityTracker 所需之收據整體資料傳輸契約 (Protocol v2 DTO)。
+ *
+ * @property idempotencyKey 選填之來源端冪等鍵（由 EquityTracker 搭配 callingPackage 組成複合主鍵）。
+ *                          本 App 以發票號碼填入；無發票號碼之其他來源 App 可留空。
  */
 @Serializable
 data class EquityTrackerReceiptPayloadDto(
+    @SerialName("idempotencyKey") val idempotencyKey: String? = null,
     @SerialName("merchant") val merchant: String?,
     @SerialName("date") val date: String?,
     @SerialName("items") val items: List<EquityTrackerReceiptItemDto>
 )
+
+/**
+ * 單筆發票匯出至外部記帳軟體的明確回執狀態。
+ */
+sealed interface ExportItemOutcome {
+    data class Imported(val insertedCount: Int) : ExportItemOutcome
+    data object AlreadyExists : ExportItemOutcome
+    data class Failed(val reason: String) : ExportItemOutcome
+
+    val isDelivered: Boolean
+        get() = this is Imported || this is AlreadyExists
+}
+
+/**
+ * 批次匯出中單一索引項目之結果。
+ * 以 [index] 為主定位鍵，不依賴 [idempotencyKey] 是否存在。
+ */
+data class BatchExportItemResult(
+    val index: Int,
+    val idempotencyKey: String?,
+    val outcome: ExportItemOutcome
+)
+
+/**
+ * 批次匯出整體回執。
+ */
+data class BatchExportResult(
+    val items: List<BatchExportItemResult>,
+    val fatalError: String? = null
+) {
+    val importedCount: Int
+        get() = items.count { it.outcome is ExportItemOutcome.Imported }
+
+    val alreadyExistsCount: Int
+        get() = items.count { it.outcome is ExportItemOutcome.AlreadyExists }
+
+    val failedCount: Int
+        get() = if (fatalError != null && items.isEmpty()) 1 else items.count { it.outcome is ExportItemOutcome.Failed }
+
+    val isFatal: Boolean
+        get() = fatalError != null
+
+    val isAllDelivered: Boolean
+        get() = fatalError == null && items.all { it.outcome.isDelivered }
+}
 
 /**
  * 發票領域模型至 EquityTracker 契約模型轉換器 (純領域轉換，無 Android 依賴)。
@@ -30,12 +79,12 @@ data class EquityTrackerReceiptPayloadDto(
 object EquityTrackerPayloadMapper {
 
     /**
-     * 將 [InvoiceDetail] 轉換為符合 EquityTracker 規格的 [EquityTrackerReceiptPayloadDto]。
+     * 將 [InvoiceDetail] 轉換為符合 EquityTracker Protocol v2 規格的 [EquityTrackerReceiptPayloadDto]。
      */
     fun toDto(detail: InvoiceDetail): EquityTrackerReceiptPayloadDto {
         val isoDate = formatIsoDate(detail.invDate, detail.invoiceTime)
 
-        // 空品項保底機制：若發票無細項，以總額與商家合成單一項目，防止 EquityTracker 拒收
+        // 空品項保底機制：若發票無細項，以總額與商家合成單一項目，防止記帳軟體拒收
         val items = if (detail.items.isEmpty()) {
             listOf(
                 EquityTrackerReceiptItemDto(
@@ -55,6 +104,7 @@ object EquityTrackerPayloadMapper {
         }
 
         return EquityTrackerReceiptPayloadDto(
+            idempotencyKey = detail.invNum.trim().uppercase().ifBlank { null },
             merchant = detail.sellerName.ifBlank { "收據消費" },
             date = isoDate,
             items = items
@@ -79,11 +129,9 @@ object EquityTrackerPayloadMapper {
         if (d.isBlank()) return null
 
         val normalizedDate = when {
-            // YYYYMMDD (例如 "20261105")
             d.length == 8 && d.all { it.isDigit() } -> {
                 "${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6, 8)}"
             }
-            // YYYY/MM/DD
             d.contains("/") -> d.replace("/", "-")
             else -> d
         }
@@ -91,8 +139,8 @@ object EquityTrackerPayloadMapper {
         val t = time.trim()
         val normalizedTime = when {
             t.isBlank() -> "00:00:00"
-            t.length == 5 -> "$t:00" // HH:mm -> HH:mm:00
-            t.length == 8 -> t       // HH:mm:ss
+            t.length == 5 -> "$t:00"
+            t.length == 8 -> t
             else -> "00:00:00"
         }
 
