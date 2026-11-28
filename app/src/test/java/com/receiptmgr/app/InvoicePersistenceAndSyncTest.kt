@@ -153,6 +153,13 @@ class InvoicePersistenceAndSyncTest {
             return invoicesMap.values.any { it.invPeriod == period.rocPeriodCode }
         }
 
+        override suspend fun getAllInvoicesForBackup(): List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry> = emptyList()
+
+        override suspend fun importBackupEntries(entries: List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry>) =
+            com.receiptmgr.app.domain.model.backup.BackupImportSummary(0, 0, 0, 0, 0)
+
+        override suspend fun getLocalBackupStats() = com.receiptmgr.app.domain.model.backup.LocalBackupStats()
+
         override suspend fun clearAll() {
             invoicesMap.clear()
             hasDetailMap.clear()

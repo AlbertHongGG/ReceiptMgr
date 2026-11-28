@@ -85,6 +85,7 @@ class DailyInvoiceAutoSyncOrchestratorTest {
             exportedAt.value = exportedAt.value + (invNum to timestamp)
         }
         override fun isExported(invNum: String, target: ExportTarget): Boolean = exportedAt.value.containsKey(invNum)
+        override suspend fun reload() {}
         override suspend fun clearAll() { exportedAt.value = emptyMap() }
     }
 
@@ -94,6 +95,13 @@ class DailyInvoiceAutoSyncOrchestratorTest {
             backedUp.addAll(invoices)
             return Result.success("/tmp/backup.json")
         }
+        override suspend fun getLocalBackupStats() = com.receiptmgr.app.domain.model.backup.LocalBackupStats()
+        override suspend fun exportAllToStream(outputStream: java.io.OutputStream) =
+            Result.success(com.receiptmgr.app.domain.model.backup.BackupExportSummary(0, 0))
+        override suspend fun previewImportFromStream(inputStream: java.io.InputStream) =
+            Result.failure<com.receiptmgr.app.domain.model.backup.BackupImportPreview>(UnsupportedOperationException())
+        override suspend fun importArchive(archive: com.receiptmgr.app.domain.model.backup.InvoiceBackupArchive) =
+            Result.success(com.receiptmgr.app.domain.model.backup.BackupImportSummary(0, 0, 0, 0, 0))
     }
 
     private class FakeExportService(

@@ -66,6 +66,10 @@ class InvoiceExportServiceTest {
         }
         override suspend fun getPeriodSummary(period: BillingPeriod): PeriodInvoiceSummary? = null
         override suspend fun hasLocalArchive(period: BillingPeriod): Boolean = false
+        override suspend fun getAllInvoicesForBackup(): List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry> = emptyList()
+        override suspend fun importBackupEntries(entries: List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry>) =
+            com.receiptmgr.app.domain.model.backup.BackupImportSummary(0, 0, 0, 0, 0)
+        override suspend fun getLocalBackupStats() = com.receiptmgr.app.domain.model.backup.LocalBackupStats()
         override suspend fun clearAll() {
             details.clear()
         }

@@ -1,7 +1,7 @@
 package com.receiptmgr.app.di
 
 import android.content.Context
-import com.receiptmgr.app.data.backup.LocalInvoiceBackupService
+import com.receiptmgr.app.data.backup.DefaultInvoiceBackupService
 import com.receiptmgr.app.data.crypto.UiaGcmCipher
 import com.receiptmgr.app.data.crypto.UiaPacketCodec
 import com.receiptmgr.app.data.crypto.UpiJwtPacketCodec
@@ -197,7 +197,13 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     }
 
     override val invoiceBackupService: InvoiceBackupService by lazy {
-        LocalInvoiceBackupService(context)
+        DefaultInvoiceBackupService(
+            context = context,
+            invoiceLocalDataSource = invoiceLocalDataSource,
+            exportRecordRepository = exportRecordRepository,
+            invoiceRepository = invoiceRepository,
+            appVersionProvider = { deviceEnvironmentProvider.getHostAppVersion() }
+        )
     }
 
     override val dailyInvoiceAutoSyncOrchestrator: DailyInvoiceAutoSyncOrchestrator by lazy {

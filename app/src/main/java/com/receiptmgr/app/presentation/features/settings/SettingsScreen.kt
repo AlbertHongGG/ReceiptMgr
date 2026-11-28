@@ -1,6 +1,8 @@
 package com.receiptmgr.app.presentation.features.settings
 
 import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
@@ -8,6 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Fingerprint
@@ -51,6 +55,7 @@ import com.receiptmgr.app.presentation.navigation.model.AppRoute
 import com.receiptmgr.app.presentation.notification.NotificationController
 import com.receiptmgr.app.presentation.theme.AppColors
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -74,11 +79,28 @@ fun SettingsScreen(
     var showBatteryGuideSheet by remember { mutableStateOf(false) }
     var showTimePickerSheet by remember { mutableStateOf(false) }
 
-    // 每次從系統電池設定返回時即時更新狀態
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackup { context.contentResolver.openOutputStream(uri) }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.prepareImportPreview { context.contentResolver.openInputStream(uri) }
+        }
+    }
+
+    // 每次返回畫面時即時刷新電池狀態與本地備份統計
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshBatteryStatus()
+                viewModel.refreshBackupStats()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -185,7 +207,39 @@ fun SettingsScreen(
                 )
             }
 
-            // 第三分組：系統（整併電池最佳化與日誌稽核）
+            // 第三分組：資料備份
+            SettingsSection(title = "資料備份") {
+                SettingsTile(
+                    icon = Icons.Default.CloudUpload,
+                    iconColor = AppColors.primary,
+                    title = "匯出備份",
+                    subtitle = if (uiState.backupStats.totalInvoices > 0) {
+                        "共 ${uiState.backupStats.totalInvoices} 張發票"
+                    } else {
+                        "尚無本地發票"
+                    },
+                    onTap = {
+                        if (uiState.backupStats.totalInvoices == 0) {
+                            NotificationController.showInfo("目前尚無本地發票可匯出")
+                        } else {
+                            val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"))
+                            exportBackupLauncher.launch("ReceiptMgr_Backup_$timestamp.json")
+                        }
+                    }
+                )
+                SettingsDivider()
+                SettingsTile(
+                    icon = Icons.Default.CloudDownload,
+                    iconColor = AppColors.primary,
+                    title = "匯入備份",
+                    subtitle = "從 JSON 合併還原",
+                    onTap = {
+                        importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                    }
+                )
+            }
+
+            // 第四分組：系統（整併電池最佳化與日誌稽核）
             SettingsSection(title = "系統") {
                 SettingsTile(
                     icon = Icons.Default.BatteryChargingFull,
@@ -224,7 +278,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 第四分組：終端環境
+            // 第五分組：終端環境
             SettingsSection(title = "終端環境") {
                 SettingsTile(
                     icon = Icons.Default.Fingerprint,
@@ -268,6 +322,14 @@ fun SettingsScreen(
             }
 
             NavigationBarsSafeSpacer()
+        }
+
+        uiState.pendingImportPreview?.let { preview ->
+            BackupImportPreviewSheet(
+                preview = preview,
+                onConfirm = { viewModel.confirmPendingImport() },
+                onDismiss = { viewModel.dismissImportPreview() }
+            )
         }
 
         if (showBatteryGuideSheet) {

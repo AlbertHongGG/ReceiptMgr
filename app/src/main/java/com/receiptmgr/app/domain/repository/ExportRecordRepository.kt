@@ -33,6 +33,11 @@ interface ExportRecordRepository {
     fun isExported(invNum: String, target: ExportTarget = ExportTarget.EQUITY_TRACKER): Boolean
 
     /**
+     * 自本地資料庫重新載入匯出紀錄（通常於備份匯入還原後同步記憶體狀態）。
+     */
+    suspend fun reload()
+
+    /**
      * 清空所有匯出紀錄 (通常於登出或清空所有發票時使用)。
      */
     suspend fun clearAll()

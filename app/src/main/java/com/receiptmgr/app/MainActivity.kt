@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
                                         settingsRepository = appContainer.settingsRepository,
                                         autoSyncRepository = appContainer.autoSyncRepository,
                                         autoSyncScheduler = appContainer.autoSyncScheduler,
+                                        invoiceBackupService = appContainer.invoiceBackupService,
                                         deviceEnvironmentProvider = appContainer.deviceEnvironmentProvider,
                                         batteryOptimizationHelper = appContainer.batteryOptimizationHelper
                                     )

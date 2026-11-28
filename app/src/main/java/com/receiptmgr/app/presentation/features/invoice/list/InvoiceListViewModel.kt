@@ -102,32 +102,19 @@ class InvoiceListViewModel(
                 )
             }
 
-            // 1. 若該期別已超出財政部 5 期 (半年) 保存窗口，直接標記過期並賦予合規空資料
-            if (!period.isWithinMofQueryWindow()) {
-                val emptySummary = PeriodInvoiceSummary(
-                    period = period,
-                    totalAmount = 0L,
-                    invoiceCount = 0,
-                    invoices = emptyList()
-                )
-                _uiState.update { state ->
-                    state.copy(
-                        loadingPeriods = state.loadingPeriods - period,
-                        periodSummaries = state.periodSummaries + (period to emptySummary),
-                        isOutdatedPeriods = state.isOutdatedPeriods + period
-                    )
-                }
-                return@launch
-            }
-
-            // 2. 每次切換期別一律強制穿透向財政部發送即時請求 (forceRefresh = true)
+            // 統一交由 Repository 處理：半年內一律優先打 API 並自動差異備份；逾半年或離線自動回退本地 SQLite 備份
             invoiceRepository.getInvoiceHeaders(period = period, forceRefresh = true)
                 .onSuccess { summary ->
+                    val isOutdatedWithoutArchive = !period.isWithinMofQueryWindow() && summary.invoices.isEmpty()
                     _uiState.update { state ->
                         state.copy(
                             loadingPeriods = state.loadingPeriods - period,
                             periodSummaries = state.periodSummaries + (period to summary),
-                            isOutdatedPeriods = state.isOutdatedPeriods - period
+                            isOutdatedPeriods = if (isOutdatedWithoutArchive) {
+                                state.isOutdatedPeriods + period
+                            } else {
+                                state.isOutdatedPeriods - period
+                            }
                         )
                     }
                 }
@@ -136,7 +123,6 @@ class InvoiceListViewModel(
                         state.copy(
                             loadingPeriods = state.loadingPeriods - period,
                             periodErrors = state.periodErrors + (period to (error.message ?: "載入發票失敗")),
-                            // 失敗時確保清除該期別資料，避免殘留
                             periodSummaries = state.periodSummaries - period
                         )
                     }

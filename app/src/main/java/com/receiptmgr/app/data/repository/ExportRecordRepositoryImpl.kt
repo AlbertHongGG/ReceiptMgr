@@ -48,6 +48,11 @@ class ExportRecordRepositoryImpl(
         }
     }
 
+    override suspend fun reload() {
+        val records = localDataSource.getAllExportRecords(ExportTarget.EQUITY_TRACKER)
+        _exportedAt.value = records
+    }
+
     override suspend fun clearAll() {
         localDataSource.clearAll()
         _exportedAt.value = emptyMap()
