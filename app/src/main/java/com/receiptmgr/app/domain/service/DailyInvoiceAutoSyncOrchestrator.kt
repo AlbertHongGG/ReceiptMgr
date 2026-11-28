@@ -5,6 +5,7 @@ import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.domain.model.autosync.AutoSyncRunRecord
 import com.receiptmgr.app.domain.model.autosync.AutoSyncRunResult
 import com.receiptmgr.app.domain.model.autosync.AutoSyncTriggerSource
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.UpiProtocolException
 import com.receiptmgr.app.domain.policy.NewInvoiceFilterPolicy
@@ -127,9 +128,10 @@ class DailyInvoiceAutoSyncOrchestrator(
         // 執行本地 JSON 快照備份（SQLite 表頭與明細已落盤，快照失敗不阻斷記帳匯入）
         backupService.backupInvoices(syncedDetails)
 
-        // 5. BatchExport：透過 ContentProvider 無頭批次匯入記帳軟體
+        // 5. BatchExport：透過 ContentProvider 無頭批次匯入記帳軟體（自動排程嚴格去重）
         val batchExportResult = invoiceExportService.exportBatchToEquityTracker(
-            details = syncedDetails
+            details = syncedDetails,
+            exportMode = ExportMode.DEDUPLICATE
         )
 
         val finalResult = if (batchExportResult.isFatal) {

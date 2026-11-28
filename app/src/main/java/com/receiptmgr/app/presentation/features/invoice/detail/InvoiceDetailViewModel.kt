@@ -3,6 +3,7 @@ package com.receiptmgr.app.presentation.features.invoice.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
@@ -72,7 +73,7 @@ class InvoiceDetailViewModel(
     fun exportToEquityTracker() {
         val detail = _uiState.value.detail ?: return
         viewModelScope.launch {
-            when (val outcome = invoiceExportService.exportToEquityTracker(detail)) {
+            when (val outcome = invoiceExportService.exportToEquityTracker(detail, ExportMode.FORCE_INSERT)) {
                 is ExportItemOutcome.Imported -> {
                     NotificationController.showSuccess("已匯入至 EquityTracker")
                 }

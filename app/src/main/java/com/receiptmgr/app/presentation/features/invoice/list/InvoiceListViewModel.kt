@@ -3,6 +3,7 @@ package com.receiptmgr.app.presentation.features.invoice.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
@@ -177,7 +178,7 @@ class InvoiceListViewModel(
     fun exportInvoice(invoice: InvoiceHeader) {
         viewModelScope.launch {
             val sellerHint = invoice.sellerName.take(8)
-            when (val outcome = invoiceExportService.exportToEquityTracker(invoice)) {
+            when (val outcome = invoiceExportService.exportToEquityTracker(invoice, ExportMode.FORCE_INSERT)) {
                 is ExportItemOutcome.Imported -> {
                     NotificationController.showSuccess("已匯入「$sellerHint」至 EquityTracker")
                 }

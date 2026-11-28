@@ -279,6 +279,9 @@ fun SettingsScreen(
                         viewModel.requestIgnoreBatteryOptimizations(activity)
                     }
                 },
+                onOpenSystemBatterySettings = {
+                    viewModel.openSystemBatterySettings(context)
+                },
                 onDismiss = { showBatteryGuideSheet = false }
             )
         }

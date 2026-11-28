@@ -29,13 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.receiptmgr.app.presentation.theme.AppColors
 
 /**
- * 沉浸式下拉抽屜彈窗容器元件（與 GeminiFlowApp 同款設計）。
- * 提供 32dp 頂部大圓角、純白底色、拖曳指示條、置中標題與彈性操作區。
+ * 沉浸式下拉抽屜彈窗容器元件。
+ * 支援透過 [contentTopSpacing] 與 [bottomPadding] 微調緊湊度（供轉盤或精巧狀態彈窗使用）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +45,8 @@ fun ImmersiveBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     maxHeightRatio: Float = 0.80f,
+    contentTopSpacing: Dp = 16.dp,
+    bottomPadding: Dp = 24.dp,
     trailingAction: (@Composable () -> Unit)? = null,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable ColumnScope.() -> Unit
@@ -64,7 +67,7 @@ fun ImmersiveBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .padding(start = 24.dp, top = 12.dp, end = 24.dp, bottom = 32.dp)
+                .padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = bottomPadding)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
@@ -76,7 +79,7 @@ fun ImmersiveBottomSheet(
                     .background(Color(0xFFD1D5DB), RoundedCornerShape(2.5.dp))
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (trailingAction != null) {
                 Box(
@@ -108,7 +111,7 @@ fun ImmersiveBottomSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(contentTopSpacing))
 
             content()
         }
@@ -123,6 +126,8 @@ fun ImmersiveBottomSheet(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     maxHeightRatio: Float = 0.80f,
+    contentTopSpacing: Dp = 16.dp,
+    bottomPadding: Dp = 24.dp,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable ColumnScope.() -> Unit
 ) = ImmersiveBottomSheet(
@@ -131,18 +136,20 @@ fun ImmersiveBottomSheet(
     trailingAction = {
         IconButton(
             onClick = onConfirm,
-            modifier = Modifier.size(48.dp)
+            modifier = Modifier.size(44.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.CheckCircle,
                 contentDescription = "確認儲存",
                 tint = Color(0xFF334155),
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(28.dp)
             )
         }
     },
     modifier = modifier,
     maxHeightRatio = maxHeightRatio,
+    contentTopSpacing = contentTopSpacing,
+    bottomPadding = bottomPadding,
     sheetState = sheetState,
     content = content
 )

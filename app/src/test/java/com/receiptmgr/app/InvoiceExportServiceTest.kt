@@ -9,6 +9,7 @@ import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportItem
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerReceiptPayloadDto
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
@@ -28,12 +29,13 @@ class InvoiceExportServiceTest {
     private class FakeReceiptTransport(
         private val responder: (List<EquityTrackerReceiptPayloadDto>) -> BatchExportResult
     ) : ReceiptTransport {
-        val sentBatches = mutableListOf<List<EquityTrackerReceiptPayloadDto>>()
+        val sentBatches = mutableListOf<Pair<List<EquityTrackerReceiptPayloadDto>, ExportMode>>()
 
         override suspend fun sendBatch(
-            payloads: List<EquityTrackerReceiptPayloadDto>
+            payloads: List<EquityTrackerReceiptPayloadDto>,
+            exportMode: ExportMode
         ): BatchExportResult {
-            sentBatches.add(payloads)
+            sentBatches.add(payloads to exportMode)
             return responder(payloads)
         }
     }
@@ -100,7 +102,8 @@ class InvoiceExportServiceTest {
 
         assertTrue(outcome is ExportItemOutcome.Imported)
         assertEquals(1, transport.sentBatches.size)
-        assertEquals("AB12345678", transport.sentBatches.first().first().idempotencyKey)
+        assertEquals(ExportMode.FORCE_INSERT, transport.sentBatches.first().second)
+        assertEquals("AB12345678", transport.sentBatches.first().first.first().idempotencyKey)
         assertTrue(exportRepo.isExported("AB12345678"))
     }
 
@@ -189,7 +192,7 @@ class InvoiceExportServiceTest {
         val outcome = service.exportToEquityTracker(header)
 
         assertTrue(outcome is ExportItemOutcome.Imported)
-        val payload = transport.sentBatches.first().first()
+        val payload = transport.sentBatches.first().first.first()
         assertEquals("CD99887766", payload.idempotencyKey)
         assertEquals(2, payload.items.size)
         assertTrue(exportRepo.isExported("CD99887766"))
@@ -219,7 +222,7 @@ class InvoiceExportServiceTest {
         val outcome = service.exportToEquityTracker(header)
 
         assertTrue(outcome is ExportItemOutcome.Imported)
-        val payload = transport.sentBatches.first().first()
+        val payload = transport.sentBatches.first().first.first()
         assertEquals("EF11223344", payload.idempotencyKey)
         assertEquals(1, payload.items.size)
         assertEquals("路易莎咖啡", payload.items[0].name)

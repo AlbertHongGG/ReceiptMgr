@@ -1,6 +1,7 @@
 package com.receiptmgr.app.presentation.features.settings
 
 import android.app.Activity
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.receiptmgr.app.data.device.BatteryOptimizationHelper
@@ -72,6 +73,10 @@ class SettingsViewModel(
         batteryOptimizationHelper.requestIgnoreBatteryOptimizations(activity)
     }
 
+    fun openSystemBatterySettings(context: Context) {
+        batteryOptimizationHelper.openAppDetailsSettings(context)
+    }
+
     fun setAutoSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             val current = autoSyncRepository.getCurrentConfig()
@@ -107,7 +112,7 @@ class SettingsViewModel(
 
     fun triggerManualAutoSync() {
         autoSyncScheduler.triggerImmediate()
-        NotificationController.showInfo("已於背景啟動發票同步與匯入檢查")
+        NotificationController.showInfo("已於背景啟動發票同步與檢查")
     }
 
     fun setApiLogging(enabled: Boolean) {

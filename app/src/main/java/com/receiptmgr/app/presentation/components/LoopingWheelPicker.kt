@@ -18,7 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -31,12 +35,12 @@ import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 
 /**
- * 仿 iOS / EquityTracker 風格之無限循環滾輪選擇器（Pure Compose）。
+ * 仿 EquityTracker 風格之緊湊無限循環滾輪選擇器（Pure Compose）。
  *
  * 特性：
- * 1. 頭尾無縫循環：上下滑動皆可無限接續（例如 23 下滑接 00、00 上滑接 23）。
- * 2. 置中吸附與 3D 透視微縮：依項目與視窗中心之距離動態縮放與淡出。
- * 3. 觸覺回饋：每切換一格觸發輕微刻度震動。
+ * 1. 頭尾無縫循環：上下滑動皆可無限接續（23 ↔ 00、59 ↔ 00）。
+ * 2. 垂直漸層透明遮罩（BlendMode.DstIn）：上下緣數字自然淡入背景，營造立體滾輪曲面感。
+ * 3. 置中吸附、3D 比例縮放與切換刻度震動回饋。
  */
 @Composable
 fun LoopingWheelPicker(
@@ -44,8 +48,8 @@ fun LoopingWheelPicker(
     initialIndex: Int,
     onSelectedIndexChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    itemHeight: Dp = 50.dp,
-    visibleCount: Int = 5,
+    itemHeight: Dp = 44.dp,
+    wheelHeight: Dp = 190.dp,
     selectedTextColor: Color = AppColors.textPrimaryLight,
     unselectedTextColor: Color = AppColors.textSecondaryLight
 ) {
@@ -91,28 +95,41 @@ fun LoopingWheelPicker(
             }
     }
 
-    val totalHeight = itemHeight * visibleCount
-    val halfPadding = itemHeight * ((visibleCount - 1) / 2)
+    val verticalPadding = (wheelHeight - itemHeight) / 2
 
     LazyColumn(
         state = listState,
         flingBehavior = flingBehavior,
-        contentPadding = PaddingValues(vertical = halfPadding),
-        modifier = modifier.height(totalHeight)
+        contentPadding = PaddingValues(vertical = verticalPadding),
+        modifier = modifier
+            .height(wheelHeight)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.24f to Color.Black,
+                        0.76f to Color.Black,
+                        1.0f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            }
     ) {
         items(count = virtualCount, key = { it }) { virtualIndex ->
             val realIndex = virtualIndex % itemCount
             val isSelected = virtualIndex == centeredVirtualIndex
-            val distanceFromCenter = abs(virtualIndex - centeredVirtualIndex).coerceAtMost(3)
+            val distanceFromCenter = abs(virtualIndex - centeredVirtualIndex).coerceAtMost(2)
             val scale = when (distanceFromCenter) {
                 0 -> 1f
-                1 -> 0.86f
-                else -> 0.74f
+                1 -> 0.85f
+                else -> 0.72f
             }
             val alpha = when (distanceFromCenter) {
                 0 -> 1f
-                1 -> 0.45f
-                else -> 0.22f
+                1 -> 0.55f
+                else -> 0.30f
             }
 
             Box(
@@ -128,7 +145,7 @@ fun LoopingWheelPicker(
             ) {
                 Text(
                     text = items[realIndex],
-                    fontSize = if (isSelected) 24.sp else 20.sp,
+                    fontSize = if (isSelected) 24.sp else 19.sp,
                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                     color = if (isSelected) selectedTextColor else unselectedTextColor,
                     letterSpacing = 1.sp

@@ -4,11 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -29,7 +27,7 @@ import com.receiptmgr.app.presentation.theme.AppColors
 import java.util.Locale
 
 /**
- * 每日自動排程執行時間選擇抽屜（仿 EquityTracker 無限循環滾輪與膠囊選取框設計）。
+ * 每日自動排程執行時間選擇抽屜（緊湊型 EquityTracker 風格無限滾輪）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,28 +43,30 @@ fun AutoSyncTimePickerSheet(
     var selectedHour by remember(initialHour) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
     var selectedMinute by remember(initialMinute) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
 
-    val itemHeight = 50.dp
+    val itemHeight = 44.dp
+    val wheelHeight = 190.dp
 
     ImmersiveBottomSheet(
         title = "排程執行時間",
         onDismiss = onDismiss,
-        onConfirm = {
-            onConfirm(selectedHour, selectedMinute)
-        }
+        onConfirm = { onConfirm(selectedHour, selectedMinute) },
+        contentTopSpacing = 10.dp,
+        bottomPadding = 20.dp
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp),
+                .height(wheelHeight)
+                .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            // 中央固定選取膠囊（對齊 EquityTracker DateTimeWheelPicker 設計）
+            // 中央固定選取膠囊
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(itemHeight)
+                    .height(48.dp)
                     .background(
-                        color = Color.Black.copy(alpha = 0.04f),
+                        color = Color.Black.copy(alpha = 0.045f),
                         shape = RoundedCornerShape(16.dp)
                     )
                     .border(
@@ -85,6 +85,7 @@ fun AutoSyncTimePickerSheet(
                     initialIndex = selectedHour,
                     onSelectedIndexChanged = { selectedHour = it },
                     itemHeight = itemHeight,
+                    wheelHeight = wheelHeight,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -92,17 +93,16 @@ fun AutoSyncTimePickerSheet(
                     text = ":",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.textPrimaryLight.copy(alpha = 0.55f),
+                    color = AppColors.textPrimaryLight.copy(alpha = 0.45f),
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
-
-                Spacer(modifier = Modifier.width(4.dp))
 
                 LoopingWheelPicker(
                     items = minutes,
                     initialIndex = selectedMinute,
                     onSelectedIndexChanged = { selectedMinute = it },
                     itemHeight = itemHeight,
+                    wheelHeight = wheelHeight,
                     modifier = Modifier.weight(1f)
                 )
             }

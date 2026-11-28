@@ -29,6 +29,16 @@ data class EquityTrackerReceiptPayloadDto(
 )
 
 /**
+ * 匯出至 EquityTracker 之寫入模式：
+ * - [DEDUPLICATE]：背景自動排程使用，若對端已有相同冪等鍵則略過不重複記帳。
+ * - [FORCE_INSERT]：使用者手動點擊匯出使用，跳過去重攔截無條件寫入新帳務。
+ */
+enum class ExportMode {
+    DEDUPLICATE,
+    FORCE_INSERT
+}
+
+/**
  * 單筆發票匯出至外部記帳軟體的明確回執狀態。
  */
 sealed interface ExportItemOutcome {

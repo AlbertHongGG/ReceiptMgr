@@ -14,6 +14,7 @@ import com.receiptmgr.app.domain.model.export.ExportTarget
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportItemResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
+import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
@@ -98,11 +99,11 @@ class DailyInvoiceAutoSyncOrchestratorTest {
     private class FakeExportService(
         var batchResponder: (List<InvoiceDetail>) -> BatchExportResult
     ) : InvoiceExportService {
-        override suspend fun exportToEquityTracker(detail: InvoiceDetail): ExportItemOutcome =
+        override suspend fun exportToEquityTracker(detail: InvoiceDetail, exportMode: ExportMode): ExportItemOutcome =
             ExportItemOutcome.Imported(1)
-        override suspend fun exportToEquityTracker(header: InvoiceHeader): ExportItemOutcome =
+        override suspend fun exportToEquityTracker(header: InvoiceHeader, exportMode: ExportMode): ExportItemOutcome =
             ExportItemOutcome.Imported(1)
-        override suspend fun exportBatchToEquityTracker(details: List<InvoiceDetail>): BatchExportResult =
+        override suspend fun exportBatchToEquityTracker(details: List<InvoiceDetail>, exportMode: ExportMode): BatchExportResult =
             batchResponder(details)
     }
 
