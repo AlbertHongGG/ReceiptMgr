@@ -1,23 +1,35 @@
 package com.receiptmgr.app.presentation.features.settings
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePickerDefaults
-import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.receiptmgr.app.presentation.components.ImmersiveBottomSheet
+import com.receiptmgr.app.presentation.components.LoopingWheelPicker
 import com.receiptmgr.app.presentation.theme.AppColors
+import java.util.Locale
 
 /**
- * 每日自動排程執行時間選擇抽屜。
+ * 每日自動排程執行時間選擇抽屜（仿 EquityTracker 無限循環滾輪與膠囊選取框設計）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -27,33 +39,73 @@ fun AutoSyncTimePickerSheet(
     onConfirm: (hour: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val timePickerState = rememberTimePickerState(
-        initialHour = initialHour,
-        initialMinute = initialMinute,
-        is24Hour = true
-    )
+    val hours = remember { List(24) { String.format(Locale.US, "%02d", it) } }
+    val minutes = remember { List(60) { String.format(Locale.US, "%02d", it) } }
+
+    var selectedHour by remember(initialHour) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
+    var selectedMinute by remember(initialMinute) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
+
+    val itemHeight = 50.dp
 
     ImmersiveBottomSheet(
         title = "排程執行時間",
         onDismiss = onDismiss,
         onConfirm = {
-            onConfirm(timePickerState.hour, timePickerState.minute)
+            onConfirm(selectedHour, selectedMinute)
         }
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
-            TimeInput(
-                state = timePickerState,
-                colors = TimePickerDefaults.colors(
-                    timeSelectorSelectedContainerColor = AppColors.primary,
-                    timeSelectorSelectedContentColor = Color.White,
-                    timeSelectorUnselectedContainerColor = Color(0xFFF1F5F9),
-                    timeSelectorUnselectedContentColor = AppColors.textPrimaryLight
-                )
+            // 中央固定選取膠囊（對齊 EquityTracker DateTimeWheelPicker 設計）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(itemHeight)
+                    .background(
+                        color = Color.Black.copy(alpha = 0.04f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.Black.copy(alpha = 0.06f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
             )
-            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LoopingWheelPicker(
+                    items = hours,
+                    initialIndex = selectedHour,
+                    onSelectedIndexChanged = { selectedHour = it },
+                    itemHeight = itemHeight,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Text(
+                    text = ":",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.textPrimaryLight.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                LoopingWheelPicker(
+                    items = minutes,
+                    initialIndex = selectedMinute,
+                    onSelectedIndexChanged = { selectedMinute = it },
+                    itemHeight = itemHeight,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

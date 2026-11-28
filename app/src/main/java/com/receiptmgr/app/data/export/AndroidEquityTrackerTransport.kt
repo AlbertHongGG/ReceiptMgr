@@ -34,7 +34,6 @@ class AndroidEquityTrackerTransport(
 
         private const val KEY_SCHEMA_VERSION = "schema_version"
         private const val KEY_PAYLOADS_JSON = "payloads_json"
-        private const val KEY_NOTIFY_EQUITY_TRACKER = "notify_equity_tracker"
         private const val KEY_STATUS = "status"
         private const val KEY_ERROR_MESSAGE = "error_message"
         private const val KEY_RESULTS_JSON = "results_json"
@@ -42,8 +41,7 @@ class AndroidEquityTrackerTransport(
     }
 
     override suspend fun sendBatch(
-        payloads: List<EquityTrackerReceiptPayloadDto>,
-        notifyTargetApp: Boolean
+        payloads: List<EquityTrackerReceiptPayloadDto>
     ): BatchExportResult = withContext(Dispatchers.IO) {
         if (payloads.isEmpty()) {
             return@withContext BatchExportResult(items = emptyList())
@@ -53,7 +51,6 @@ class AndroidEquityTrackerTransport(
         val extras = Bundle().apply {
             putInt(KEY_SCHEMA_VERSION, PROTOCOL_VERSION)
             putString(KEY_PAYLOADS_JSON, json.encodeToString(payloads))
-            putBoolean(KEY_NOTIFY_EQUITY_TRACKER, notifyTargetApp)
         }
 
         val response = try {

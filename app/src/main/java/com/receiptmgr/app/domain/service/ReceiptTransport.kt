@@ -10,7 +10,6 @@ import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerRe
 interface ReceiptTransport {
 
     suspend fun sendBatch(
-        payloads: List<EquityTrackerReceiptPayloadDto>,
-        notifyTargetApp: Boolean = false
+        payloads: List<EquityTrackerReceiptPayloadDto>
     ): BatchExportResult
 }

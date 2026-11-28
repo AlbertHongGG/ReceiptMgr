@@ -129,8 +129,7 @@ class DailyInvoiceAutoSyncOrchestrator(
 
         // 5. BatchExport：透過 ContentProvider 無頭批次匯入記帳軟體
         val batchExportResult = invoiceExportService.exportBatchToEquityTracker(
-            details = syncedDetails,
-            notifyTargetApp = false
+            details = syncedDetails
         )
 
         val finalResult = if (batchExportResult.isFatal) {

@@ -13,11 +13,6 @@ import com.receiptmgr.app.domain.service.ReceiptTransport
 
 /**
  * 預設發票外部匯出服務實作 (純 JVM 邏輯，不依賴 Android Context)。
- *
- * 職責：
- * 1. 協調快取檢索與保底合成。
- * 2. 透過 ReceiptTransport 執行無頭批次傳輸並取得逐筆回執 (ACK)。
- * 3. 僅在回執明確為 Imported / AlreadyExists 時原子化標記已匯出，失敗項目保留供下次補匯。
  */
 class DefaultInvoiceExportService(
     private val transport: ReceiptTransport,
@@ -25,11 +20,8 @@ class DefaultInvoiceExportService(
     private val exportRecordRepository: ExportRecordRepository
 ) : InvoiceExportService {
 
-    override suspend fun exportToEquityTracker(
-        detail: InvoiceDetail,
-        notifyTargetApp: Boolean
-    ): ExportItemOutcome {
-        val batchResult = exportBatchToEquityTracker(listOf(detail), notifyTargetApp)
+    override suspend fun exportToEquityTracker(detail: InvoiceDetail): ExportItemOutcome {
+        val batchResult = exportBatchToEquityTracker(listOf(detail))
         if (batchResult.fatalError != null) {
             return ExportItemOutcome.Failed(batchResult.fatalError)
         }
@@ -37,10 +29,7 @@ class DefaultInvoiceExportService(
             ?: ExportItemOutcome.Failed("未收到記帳軟體回執")
     }
 
-    override suspend fun exportToEquityTracker(
-        header: InvoiceHeader,
-        notifyTargetApp: Boolean
-    ): ExportItemOutcome {
+    override suspend fun exportToEquityTracker(header: InvoiceHeader): ExportItemOutcome {
         val cachedDetail = invoiceLocalDataSource.getInvoiceDetail(header.invNum)
         val detailToExport = cachedDetail ?: InvoiceDetail(
             invNum = header.invNum,
@@ -54,19 +43,16 @@ class DefaultInvoiceExportService(
             cardNo = header.cardNo,
             items = emptyList()
         )
-        return exportToEquityTracker(detailToExport, notifyTargetApp)
+        return exportToEquityTracker(detailToExport)
     }
 
-    override suspend fun exportBatchToEquityTracker(
-        details: List<InvoiceDetail>,
-        notifyTargetApp: Boolean
-    ): BatchExportResult {
+    override suspend fun exportBatchToEquityTracker(details: List<InvoiceDetail>): BatchExportResult {
         if (details.isEmpty()) {
             return BatchExportResult(items = emptyList())
         }
 
         val payloads = details.map { EquityTrackerPayloadMapper.toDto(it) }
-        val result = transport.sendBatch(payloads, notifyTargetApp)
+        val result = transport.sendBatch(payloads)
 
         if (result.fatalError == null) {
             for (itemResult in result.items) {

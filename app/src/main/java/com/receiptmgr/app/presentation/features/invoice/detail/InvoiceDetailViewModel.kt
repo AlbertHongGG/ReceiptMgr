@@ -72,7 +72,7 @@ class InvoiceDetailViewModel(
     fun exportToEquityTracker() {
         val detail = _uiState.value.detail ?: return
         viewModelScope.launch {
-            when (val outcome = invoiceExportService.exportToEquityTracker(detail, notifyTargetApp = false)) {
+            when (val outcome = invoiceExportService.exportToEquityTracker(detail)) {
                 is ExportItemOutcome.Imported -> {
                     NotificationController.showSuccess("已匯入至 EquityTracker")
                 }

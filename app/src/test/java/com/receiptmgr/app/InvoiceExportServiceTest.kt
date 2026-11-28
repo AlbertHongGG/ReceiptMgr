@@ -31,8 +31,7 @@ class InvoiceExportServiceTest {
         val sentBatches = mutableListOf<List<EquityTrackerReceiptPayloadDto>>()
 
         override suspend fun sendBatch(
-            payloads: List<EquityTrackerReceiptPayloadDto>,
-            notifyTargetApp: Boolean
+            payloads: List<EquityTrackerReceiptPayloadDto>
         ): BatchExportResult {
             sentBatches.add(payloads)
             return responder(payloads)

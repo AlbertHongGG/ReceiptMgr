@@ -177,7 +177,7 @@ class InvoiceListViewModel(
     fun exportInvoice(invoice: InvoiceHeader) {
         viewModelScope.launch {
             val sellerHint = invoice.sellerName.take(8)
-            when (val outcome = invoiceExportService.exportToEquityTracker(invoice, notifyTargetApp = false)) {
+            when (val outcome = invoiceExportService.exportToEquityTracker(invoice)) {
                 is ExportItemOutcome.Imported -> {
                     NotificationController.showSuccess("已匯入「$sellerHint」至 EquityTracker")
                 }

@@ -96,7 +96,7 @@ fun SettingsScreen(
                 subtitle = "SYSTEM CONFIGURATION"
             )
 
-            // 第一分組：會話憑證
+            // 第一分組：會話管理
             SettingsSection(title = "會話管理") {
                 when (val state = sessionState) {
                     is SessionState.Authenticated -> {
@@ -112,7 +112,7 @@ fun SettingsScreen(
                             icon = Icons.Default.DeleteOutline,
                             iconColor = AppColors.danger,
                             title = "清除會話",
-                            subtitle = "抹除本機會話金鑰憑證",
+                            subtitle = "抹除本機會話金鑰",
                             isDestructive = true,
                             onTap = { showClearSessionDrawer = true }
                         )
@@ -123,7 +123,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Key,
                             iconColor = AppColors.primary,
                             title = "會話已過期",
-                            subtitle = "載具 ${state.credentials.barcode}，點擊重新登入",
+                            subtitle = "${state.credentials.barcode}，點擊重新登入",
                             onTap = { navigator.push(AppRoute.Login) }
                         )
                     }
@@ -133,7 +133,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Key,
                             iconColor = AppColors.primary,
                             title = "尚未授權",
-                            subtitle = "登入以綁定載具條碼與會話金鑰",
+                            subtitle = "點擊綁定載具條碼",
                             onTap = { navigator.push(AppRoute.Login) }
                         )
                     }
@@ -147,10 +147,9 @@ fun SettingsScreen(
                     iconColor = if (autoSyncConfig.enabled) AppColors.success else AppColors.primary,
                     title = "每日自動備份與記帳",
                     subtitle = if (autoSyncConfig.enabled) {
-                        val sinceLabel = formatBaselineDate(autoSyncConfig.baselineDate)
-                        "已啟用（僅同步 $sinceLabel 起之新發票）"
+                        "${formatBaselineDate(autoSyncConfig.baselineDate)} 起自動匯入"
                     } else {
-                        "每日定時檢查新發票、本地備份並自動匯入記帳軟體"
+                        "未啟用"
                     },
                     trailing = {
                         AppSwitch(
@@ -169,17 +168,9 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsTile(
-                    icon = Icons.Default.BatteryChargingFull,
-                    iconColor = if (uiState.isBatteryUnrestricted) AppColors.success else AppColors.warning,
-                    title = "電池最佳化",
-                    subtitle = if (uiState.isBatteryUnrestricted) "已設置無限制" else "受系統限制（選用）",
-                    onTap = { showBatteryGuideSheet = true }
-                )
-                SettingsDivider()
-                SettingsTile(
                     icon = Icons.Default.History,
                     iconColor = AppColors.primary,
-                    title = "上次排程執行狀態",
+                    title = "上次執行狀態",
                     subtitle = formatLastRunSubtitle(lastRunRecord),
                     onTap = { viewModel.triggerManualAutoSync() },
                     trailing = {
@@ -194,13 +185,21 @@ fun SettingsScreen(
                 )
             }
 
-            // 第三分組：日誌稽核
-            SettingsSection(title = "日誌稽核") {
+            // 第三分組：系統（整併電池最佳化與日誌稽核）
+            SettingsSection(title = "系統") {
+                SettingsTile(
+                    icon = Icons.Default.BatteryChargingFull,
+                    iconColor = if (uiState.isBatteryUnrestricted) AppColors.success else AppColors.warning,
+                    title = "電池最佳化",
+                    subtitle = if (uiState.isBatteryUnrestricted) "無限制" else "受限制",
+                    onTap = { showBatteryGuideSheet = true }
+                )
+                SettingsDivider()
                 SettingsTile(
                     icon = Icons.Default.History,
                     iconColor = AppColors.primary,
                     title = "通知日誌",
-                    subtitle = "檢視歷史系統通知與提示歷程",
+                    subtitle = "通知與排程紀錄",
                     onTap = { navigator.push(AppRoute.NotificationLogs) },
                     trailing = {
                         AppSwitch(
@@ -214,7 +213,7 @@ fun SettingsScreen(
                     icon = Icons.Default.DataObject,
                     iconColor = AppColors.primary,
                     title = "API 日誌",
-                    subtitle = "檢視通訊封包與伺服器回應",
+                    subtitle = "封包與伺服器回應",
                     onTap = { navigator.push(AppRoute.ApiLogs) },
                     trailing = {
                         AppSwitch(
@@ -313,13 +312,13 @@ fun SettingsScreen(
 
 private fun formatBaselineDate(baselineDate: String?): String {
     if (baselineDate == null || baselineDate.length != 8) return "今日"
-    return "${baselineDate.substring(0, 4)}/${baselineDate.substring(4, 6)}/${baselineDate.substring(6, 8)}"
+    return "${baselineDate.substring(4, 6)}/${baselineDate.substring(6, 8)}"
 }
 
 private fun formatLastRunSubtitle(record: AutoSyncRunRecord?): String {
-    if (record == null) return "尚未執行（點擊右側立即測試）"
+    if (record == null) return "尚未執行"
     val timeText = Instant.ofEpochMilli(record.executedAtEpochMillis)
         .atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
-    return "$timeText · ${record.summaryMessage}"
+    return "$timeText · ${record.compactStatusLabel}"
 }

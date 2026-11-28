@@ -98,11 +98,11 @@ class DailyInvoiceAutoSyncOrchestratorTest {
     private class FakeExportService(
         var batchResponder: (List<InvoiceDetail>) -> BatchExportResult
     ) : InvoiceExportService {
-        override suspend fun exportToEquityTracker(detail: InvoiceDetail, notifyTargetApp: Boolean): ExportItemOutcome =
+        override suspend fun exportToEquityTracker(detail: InvoiceDetail): ExportItemOutcome =
             ExportItemOutcome.Imported(1)
-        override suspend fun exportToEquityTracker(header: InvoiceHeader, notifyTargetApp: Boolean): ExportItemOutcome =
+        override suspend fun exportToEquityTracker(header: InvoiceHeader): ExportItemOutcome =
             ExportItemOutcome.Imported(1)
-        override suspend fun exportBatchToEquityTracker(details: List<InvoiceDetail>, notifyTargetApp: Boolean): BatchExportResult =
+        override suspend fun exportBatchToEquityTracker(details: List<InvoiceDetail>): BatchExportResult =
             batchResponder(details)
     }
 

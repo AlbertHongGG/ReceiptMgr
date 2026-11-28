@@ -113,4 +113,17 @@ data class AutoSyncRunRecord(
     val summaryMessage: String,
     val importedCount: Int = 0,
     val failedCount: Int = 0
-)
+) {
+    /**
+     * 專供設定頁單行副標顯示之精簡標籤（嚴格控制在短字數內，避免截斷）。
+     */
+    val compactStatusLabel: String
+        get() = when (status) {
+            AutoSyncRunStatus.SUCCESS -> if (importedCount > 0) "已匯入 $importedCount 筆" else "已是最新"
+            AutoSyncRunStatus.PARTIAL_SUCCESS -> "成功 $importedCount · 失敗 $failedCount"
+            AutoSyncRunStatus.NO_NEW_INVOICES -> "無新發票"
+            AutoSyncRunStatus.SKIPPED_DISABLED -> "已停用"
+            AutoSyncRunStatus.SKIPPED_SESSION_EXPIRED -> "憑證已過期"
+            AutoSyncRunStatus.FAILED -> "執行失敗"
+        }
+}
