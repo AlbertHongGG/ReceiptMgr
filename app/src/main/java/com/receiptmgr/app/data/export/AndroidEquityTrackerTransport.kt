@@ -16,7 +16,7 @@ import kotlinx.serialization.json.Json
 import org.json.JSONArray
 
 /**
- * 透過 Android ContentProvider.call() 與 EquityTracker 進行無頭批次 IPC 通訊 (Protocol v2)。
+ * 透過 Android ContentProvider.call() 與 EquityTracker 進行無頭批次 IPC 通訊 (Protocol v3)。
  *
  * 優勢：
  * 1. 完全符合 Android 10–15 背景執行規範（無須啟動 Activity，不受 BAL 限制）。
