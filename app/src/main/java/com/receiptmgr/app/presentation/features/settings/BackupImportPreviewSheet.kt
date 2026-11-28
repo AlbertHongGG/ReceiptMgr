@@ -49,17 +49,21 @@ fun BackupImportPreviewSheet(
         ) {
             PreviewMetricRow(label = "發票總數", value = "${preview.totalInvoices} 張")
             PreviewMetricRow(label = "含完整明細", value = "${preview.detailedInvoices} 張")
-            PreviewMetricRow(label = "涵蓋期別", value = preview.periodRangeLabel)
+            when {
+                preview.startPeriodLabel == null -> {
+                    PreviewMetricRow(label = "涵蓋期別", value = "未指定")
+                }
+
+                preview.startPeriodLabel == preview.endPeriodLabel -> {
+                    PreviewMetricRow(label = "涵蓋期別", value = preview.startPeriodLabel)
+                }
+
+                else -> {
+                    PreviewMetricRow(label = "起始期別", value = preview.startPeriodLabel)
+                    PreviewMetricRow(label = "結束期別", value = preview.endPeriodLabel ?: preview.startPeriodLabel)
+                }
+            }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = "將以無損模式合併至本機，不會覆蓋既有完整明細",
-            fontSize = 12.sp,
-            color = AppColors.textSecondaryLight,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
     }
 }
 

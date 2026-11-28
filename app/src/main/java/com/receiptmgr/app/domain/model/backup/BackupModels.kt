@@ -73,7 +73,8 @@ data class BackupImportPreview(
     val archive: InvoiceBackupArchive,
     val totalInvoices: Int,
     val detailedInvoices: Int,
-    val periodRangeLabel: String
+    val startPeriodLabel: String?,
+    val endPeriodLabel: String?
 )
 
 /**
@@ -91,7 +92,7 @@ data class BackupImportSummary(
         if (newlyAddedCount > 0) parts.add("新增 $newlyAddedCount 筆")
         if (detailsUpgradedCount > 0) parts.add("補齊明細 $detailsUpgradedCount 筆")
         if (parts.isEmpty()) {
-            return "備份已同步（$skippedExistingCount 筆皆已存在）"
+            return "備份已同步$skippedExistingCount 筆皆已存在"
         }
         return "匯入完成：${parts.joinToString(" · ")}"
     }

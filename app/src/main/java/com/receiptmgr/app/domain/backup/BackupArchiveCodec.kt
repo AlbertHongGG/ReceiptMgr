@@ -93,17 +93,12 @@ object BackupArchiveCodec {
             .distinct()
             .sorted()
 
-        val periodRangeLabel = when {
-            periods.isEmpty() -> "未指定期別"
-            periods.size == 1 -> periods.first().displayTitle
-            else -> "${periods.first().displayTitle} ～ ${periods.last().displayTitle}"
-        }
-
         return BackupImportPreview(
             archive = archive,
             totalInvoices = archive.invoices.size,
             detailedInvoices = archive.invoices.count { it.hasDetail },
-            periodRangeLabel = periodRangeLabel
+            startPeriodLabel = periods.firstOrNull()?.displayTitle,
+            endPeriodLabel = periods.lastOrNull()?.displayTitle
         )
     }
 }
