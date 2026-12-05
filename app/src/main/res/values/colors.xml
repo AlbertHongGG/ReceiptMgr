@@ -8,4 +8,13 @@
     <color name="success">#34A853</color>
     <color name="error">#EA4335</color>
     <color name="warning">#FBBC05</color>
+
+    <!-- Desktop Widget Palette (Light) -->
+    <color name="widget_card_bg">#FFFFFF</color>
+    <color name="widget_card_border">#0F000000</color>
+    <color name="widget_text_primary">#0F172A</color>
+    <color name="widget_text_secondary">#B864748B</color>
+    <color name="widget_dot_color">#0F172A</color>
+    <color name="widget_unauth_badge_bg">#0D0F172A</color>
+    <color name="widget_barcode_plate_border">#0A0F172A</color>
 </resources>

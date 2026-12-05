@@ -6,6 +6,7 @@ import com.receiptmgr.app.domain.model.auth.LoginCommand
 import com.receiptmgr.app.domain.model.auth.SessionCredentials
 import com.receiptmgr.app.domain.model.auth.SessionState
 import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.widget.CarrierWidgetRefresher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +16,8 @@ import kotlinx.coroutines.launch
 
 class AuthRepositoryImpl(
     private val apiClient: UiaAuthApiClient,
-    private val sessionDataSource: EncryptedSessionDataSource
+    private val sessionDataSource: EncryptedSessionDataSource,
+    private val widgetRefresher: CarrierWidgetRefresher
 ) : AuthRepository {
 
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -42,6 +44,7 @@ class AuthRepositoryImpl(
         result.onSuccess { session ->
             sessionDataSource.saveSession(session)
             _sessionState.value = SessionState.Authenticated(session)
+            runCatching { widgetRefresher.refreshAll() }
         }
         return result
     }
@@ -49,5 +52,6 @@ class AuthRepositoryImpl(
     override suspend fun clearSession() {
         sessionDataSource.clearSession()
         _sessionState.value = SessionState.Unauthenticated
+        runCatching { widgetRefresher.refreshAll() }
     }
 }

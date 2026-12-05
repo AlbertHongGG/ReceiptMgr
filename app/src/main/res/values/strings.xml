@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">ReceiptMgr</string>
+    <string name="widget_carrier_barcode_name">手機條碼載具</string>
+    <string name="widget_carrier_barcode_description">於桌面即時顯示您的電子發票手機條碼載具</string>
+    <string name="widget_carrier_barcode_title">手機條碼載具</string>
+    <string name="widget_carrier_barcode_brand">E-INVOICE</string>
+    <string name="widget_carrier_barcode_sample">/8J722KT</string>
 </resources>

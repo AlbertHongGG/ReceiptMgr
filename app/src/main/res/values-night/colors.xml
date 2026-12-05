@@ -1,0 +1,10 @@
+<resources>
+    <!-- Desktop Widget Palette (Dark) -->
+    <color name="widget_card_bg">#1E1E1E</color>
+    <color name="widget_card_border">#1FFFFFFF</color>
+    <color name="widget_text_primary">#FFFFFF</color>
+    <color name="widget_text_secondary">#B894A3B8</color>
+    <color name="widget_dot_color">#FFFFFF</color>
+    <color name="widget_unauth_badge_bg">#14FFFFFF</color>
+    <color name="widget_barcode_plate_border">#00000000</color>
+</resources>

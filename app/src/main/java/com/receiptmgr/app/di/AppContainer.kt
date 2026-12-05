@@ -41,7 +41,13 @@ import com.receiptmgr.app.domain.service.InvoiceBackupService
 import com.receiptmgr.app.domain.service.InvoiceExportService
 import com.receiptmgr.app.domain.service.ReceiptTransport
 import com.receiptmgr.app.domain.service.SystemNotifier
+import com.receiptmgr.app.domain.barcode.BarcodeEncoder
+import com.receiptmgr.app.domain.barcode.code39.Code39Encoder
+import com.receiptmgr.app.domain.widget.CarrierWidgetRefresher
+import com.receiptmgr.app.domain.widget.GetCarrierWidgetSnapshotUseCase
 import com.receiptmgr.app.presentation.notification.NotificationController
+import com.receiptmgr.app.presentation.widget.GlanceCarrierWidgetRefresher
+import com.receiptmgr.app.presentation.widget.renderer.BarcodeBitmapRenderer
 
 interface AppContainer {
     val notificationLogManager: NotificationLogManager
@@ -68,6 +74,10 @@ interface AppContainer {
     val systemNotifier: SystemNotifier
     val invoiceBackupService: InvoiceBackupService
     val dailyInvoiceAutoSyncOrchestrator: DailyInvoiceAutoSyncOrchestrator
+    val barcodeEncoder: BarcodeEncoder
+    val carrierWidgetRefresher: CarrierWidgetRefresher
+    val getCarrierWidgetSnapshotUseCase: GetCarrierWidgetSnapshotUseCase
+    val barcodeBitmapRenderer: BarcodeBitmapRenderer
 }
 
 class DefaultAppContainer(private val context: Context) : AppContainer {
@@ -129,8 +139,31 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         )
     }
 
+    override val barcodeEncoder: BarcodeEncoder by lazy {
+        Code39Encoder.Default
+    }
+
+    override val carrierWidgetRefresher: CarrierWidgetRefresher by lazy {
+        GlanceCarrierWidgetRefresher(context)
+    }
+
+    override val getCarrierWidgetSnapshotUseCase: GetCarrierWidgetSnapshotUseCase by lazy {
+        GetCarrierWidgetSnapshotUseCase(
+            sessionDataSource = encryptedSessionDataSource,
+            barcodeEncoder = barcodeEncoder
+        )
+    }
+
+    override val barcodeBitmapRenderer: BarcodeBitmapRenderer by lazy {
+        BarcodeBitmapRenderer(encoder = barcodeEncoder)
+    }
+
     override val authRepository: AuthRepository by lazy {
-        AuthRepositoryImpl(uiaAuthApiClient, encryptedSessionDataSource)
+        AuthRepositoryImpl(
+            apiClient = uiaAuthApiClient,
+            sessionDataSource = encryptedSessionDataSource,
+            widgetRefresher = carrierWidgetRefresher
+        )
     }
 
     override val settingsRepository: SettingsRepository by lazy {

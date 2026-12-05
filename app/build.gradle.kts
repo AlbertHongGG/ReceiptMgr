@@ -79,6 +79,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.haze)
 
+    // Home Screen Widget (Jetpack Glance)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
     // Storage & Security
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.security.crypto)
