@@ -5,164 +5,138 @@ import androidx.lifecycle.viewModelScope
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
-import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
 import com.receiptmgr.app.domain.service.InvoiceExportService
 import com.receiptmgr.app.presentation.notification.NotificationController
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-/**
- * 發票清單捲動位置記錄實體
- */
-data class ListScrollPosition(
-    val firstVisibleIndex: Int = 0,
-    val firstVisibleOffset: Int = 0
-)
-
-/**
- * 發票清單 UI 狀態模型 (強型別期別隔離架構)
- */
-data class InvoiceListUiState(
-    val currentPeriod: BillingPeriod = BillingPeriod.current(),
-    val periodSummaries: Map<BillingPeriod, PeriodInvoiceSummary> = emptyMap(),
-    val periodErrors: Map<BillingPeriod, String> = emptyMap(),
-    val loadingPeriods: Set<BillingPeriod> = emptySet(),
-    val isOutdatedPeriods: Set<BillingPeriod> = emptySet(),
-    val scrollPositions: Map<BillingPeriod, ListScrollPosition> = emptyMap(),
-    val exportedAt: Map<String, Long> = emptyMap()
-) {
-    /** 當前畫面唯一合法的發票摘要，嚴格綁定 currentPeriod */
-    val currentSummary: PeriodInvoiceSummary? get() = periodSummaries[currentPeriod]
-
-    /** 當前期別之錯誤訊息 */
-    val currentError: String? get() = periodErrors[currentPeriod]
-
-    /** 當前期別是否正在載入中 */
-    val isCurrentLoading: Boolean get() = loadingPeriods.contains(currentPeriod)
-
-    /** 當前期別是否超出財政部 5 期 (半年) 保存期限 */
-    val isCurrentOutdated: Boolean get() = isOutdatedPeriods.contains(currentPeriod)
-
-    /** 是否允許往後切換至未來月份 (上限鎖定至當前雙月) */
-    val canGoNext: Boolean get() = currentPeriod < BillingPeriod.current()
-
-    /** 判斷特定發票號碼是否已傳送至 EquityTracker */
-    fun isInvoiceExported(invNum: String): Boolean = exportedAt.containsKey(invNum)
-
-    // 兼容屬性
-    val summary: PeriodInvoiceSummary? get() = currentSummary
-    val isLoading: Boolean get() = isCurrentLoading
-    val errorMessage: String? get() = currentError
-}
 
 /**
  * 發票清單視圖模型 (InvoiceListViewModel)。
  * 職責：
- * 1. 管理雙月期別狀態機，每次切換一律重新呼叫 API 取得最新資料。
- * 2. 嚴格期別槽位隔離，杜絕跨期別資料幽靈殘留。
- * 3. 封裝未來月份阻斷與歷史 5 期超期自動偵測。
- * 4. 支援發票表頭直接外部匯出記帳 (優先本地細項快取與保底機制)。
- * 5. 響應式合併發票傳送狀態 (單一事實來源)。
+ * 1. 管理單一當前雙月期別狀態機，切換期別一律取消前次未完成請求並以 API 為準重抓。
+ * 2. 透過背景執行緒合併發票資料與匯出狀態，輸出不可變 [InvoiceListUiState]。
+ * 3. 處理發票匯出至 EquityTracker 指令。
  */
 class InvoiceListViewModel(
     private val invoiceRepository: InvoiceRepository,
     private val invoiceExportService: InvoiceExportService,
-    private val exportRecordRepository: ExportRecordRepository
+    private val exportRecordRepository: ExportRecordRepository,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val externalScope: CoroutineScope? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(InvoiceListUiState())
-    val uiState: StateFlow<InvoiceListUiState> = _uiState.asStateFlow()
+    private val scope: CoroutineScope
+        get() = externalScope ?: viewModelScope
 
-    init {
-        loadInvoices(period = _uiState.value.currentPeriod)
-        viewModelScope.launch {
-            exportRecordRepository.exportedAt.collect { map ->
-                _uiState.update { it.copy(exportedAt = map) }
+    private sealed interface PeriodLoadResult {
+        data object Loading : PeriodLoadResult
+        data class Loaded(val summary: PeriodInvoiceSummary) : PeriodLoadResult
+        data object Outdated : PeriodLoadResult
+        data class Failed(val message: String) : PeriodLoadResult
+    }
+
+    private val currentPeriod = MutableStateFlow(BillingPeriod.current())
+    private val loadResult = MutableStateFlow<PeriodLoadResult>(PeriodLoadResult.Loading)
+    private var loadJob: Job? = null
+
+    val uiState: StateFlow<InvoiceListUiState> = combine(
+        currentPeriod,
+        loadResult,
+        exportRecordRepository.exportedAt
+    ) { period, result, exportedAt ->
+        val contentState = when (result) {
+            is PeriodLoadResult.Loading -> InvoiceListContentState.Loading
+            is PeriodLoadResult.Outdated -> InvoiceListContentState.Outdated
+            is PeriodLoadResult.Failed -> InvoiceListContentState.Error(result.message)
+            is PeriodLoadResult.Loaded -> {
+                if (result.summary.invoices.isEmpty()) {
+                    InvoiceListContentState.Empty
+                } else {
+                    InvoiceListContentState.Content(
+                        summary = InvoiceListUiMapper.map(result.summary, exportedAt)
+                    )
+                }
             }
         }
+
+        InvoiceListUiState(
+            currentPeriod = period,
+            periodTitle = period.displayTitle,
+            periodDateRange = "${period.apiStartDate} ~ ${period.queryEndDate}",
+            canGoNext = period < BillingPeriod.current(),
+            contentState = contentState
+        )
+    }
+        .flowOn(defaultDispatcher)
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = InvoiceListUiState(
+                currentPeriod = currentPeriod.value,
+                contentState = InvoiceListContentState.Loading
+            )
+        )
+
+    init {
+        loadInvoices(period = currentPeriod.value)
     }
 
     /**
      * 載入指定期別發票。
-     * 每次切換期別均穿透發送 Fresh API 請求 (forceRefresh = true)。
+     * 立即取消前次未完成請求、進入 Loading 狀態並以 API 為準 (forceRefresh = true) 刷新。
      */
     fun loadInvoices(period: BillingPeriod) {
-        viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(
-                    currentPeriod = period,
-                    loadingPeriods = state.loadingPeriods + period,
-                    periodErrors = state.periodErrors - period
-                )
-            }
+        loadJob?.cancel()
+        currentPeriod.value = period
+        loadResult.value = PeriodLoadResult.Loading
 
-            // 統一交由 Repository 處理：半年內一律優先打 API 並自動差異備份；逾半年或離線自動回退本地 SQLite 備份
+        loadJob = scope.launch {
             invoiceRepository.getInvoiceHeaders(period = period, forceRefresh = true)
                 .onSuccess { summary ->
                     val isOutdatedWithoutArchive = !period.isWithinMofQueryWindow() && summary.invoices.isEmpty()
-                    _uiState.update { state ->
-                        state.copy(
-                            loadingPeriods = state.loadingPeriods - period,
-                            periodSummaries = state.periodSummaries + (period to summary),
-                            isOutdatedPeriods = if (isOutdatedWithoutArchive) {
-                                state.isOutdatedPeriods + period
-                            } else {
-                                state.isOutdatedPeriods - period
-                            }
-                        )
+                    loadResult.value = if (isOutdatedWithoutArchive) {
+                        PeriodLoadResult.Outdated
+                    } else {
+                        PeriodLoadResult.Loaded(summary)
                     }
                 }
                 .onFailure { error ->
-                    _uiState.update { state ->
-                        state.copy(
-                            loadingPeriods = state.loadingPeriods - period,
-                            periodErrors = state.periodErrors + (period to (error.message ?: "載入發票失敗")),
-                            periodSummaries = state.periodSummaries - period
-                        )
-                    }
+                    loadResult.value = PeriodLoadResult.Failed(error.message ?: "載入發票失敗")
                 }
         }
     }
 
     fun selectPreviousPeriod() {
-        loadInvoices(period = _uiState.value.currentPeriod.previous())
+        loadInvoices(period = currentPeriod.value.previous())
     }
 
     fun selectNextPeriod() {
-        if (_uiState.value.canGoNext) {
-            loadInvoices(period = _uiState.value.currentPeriod.next())
+        val current = currentPeriod.value
+        if (current < BillingPeriod.current()) {
+            loadInvoices(period = current.next())
         }
     }
 
     /**
-     * 儲存指定期別之清單捲動位置
+     * 將指定發票號碼對應之表頭直接匯出至 EquityTracker 自動記帳。
      */
-    fun saveScrollPosition(period: BillingPeriod, index: Int, offset: Int) {
-        _uiState.update { state ->
-            state.copy(
-                scrollPositions = state.scrollPositions + (period to ListScrollPosition(index, offset))
-            )
-        }
-    }
+    fun exportInvoice(invNum: String) {
+        val loaded = loadResult.value as? PeriodLoadResult.Loaded ?: return
+        val invoice = loaded.summary.invoices.firstOrNull { it.invNum == invNum } ?: return
 
-    /**
-     * 取得指定期別之清單捲動位置
-     */
-    fun getScrollPosition(period: BillingPeriod): ListScrollPosition {
-        return _uiState.value.scrollPositions[period] ?: ListScrollPosition(0, 0)
-    }
-
-    /**
-     * 將指定發票表頭直接匯出至 EquityTracker 自動記帳。
-     */
-    fun exportInvoice(invoice: InvoiceHeader) {
-        viewModelScope.launch {
+        scope.launch {
             val sellerHint = invoice.sellerName.take(8)
             when (val outcome = invoiceExportService.exportToEquityTracker(invoice, ExportMode.FORCE_INSERT)) {
                 is ExportItemOutcome.Imported -> {

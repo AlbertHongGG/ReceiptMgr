@@ -1,5 +1,6 @@
 package com.receiptmgr.app.presentation.features.invoice.list
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -35,9 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,13 +47,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.receiptmgr.app.domain.model.invoice.BillingPeriod
-import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
 import com.receiptmgr.app.presentation.components.NavigationBarsSafeSpacer
 import com.receiptmgr.app.presentation.components.PremiumEmptyState
@@ -59,145 +61,221 @@ import com.receiptmgr.app.presentation.navigation.contract.LocalCupertinoNavigat
 import com.receiptmgr.app.presentation.navigation.model.AppRoute
 import com.receiptmgr.app.presentation.theme.AppColors
 
+@Immutable
+private data class InvoiceListTokens(
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val surfaceColor: Color,
+    val borderColor: Color,
+    val badgeBgColor: Color,
+    val exportedTagBg: Color,
+    val unexportedTagBg: Color,
+    val skeletonPlaceholderColor: Color,
+    val heroSpotShadow: Color,
+    val heroAmbientShadow: Color,
+    val heroShape: Shape,
+    val cardShape: Shape,
+    val countBadgeShape: Shape,
+    val tagShape: Shape,
+    val skeletonLineShape: Shape
+)
+
+@Composable
+private fun rememberInvoiceListTokens(isDark: Boolean): InvoiceListTokens {
+    return remember(isDark) {
+        InvoiceListTokens(
+            textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight,
+            textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight,
+            surfaceColor = if (isDark) AppColors.surfaceDark else Color.White,
+            borderColor = if (isDark) AppColors.borderDark else AppColors.borderLight,
+            badgeBgColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
+            exportedTagBg = if (isDark) Color(0x2610B981) else Color(0x1A10B981),
+            unexportedTagBg = if (isDark) Color(0x14FFFFFF) else Color(0x0A000000),
+            skeletonPlaceholderColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
+            heroSpotShadow = if (isDark) Color.Black.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.08f),
+            heroAmbientShadow = if (isDark) Color.Black.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.04f),
+            heroShape = RoundedCornerShape(22.dp),
+            cardShape = RoundedCornerShape(16.dp),
+            countBadgeShape = RoundedCornerShape(8.dp),
+            tagShape = RoundedCornerShape(6.dp),
+            skeletonLineShape = RoundedCornerShape(4.dp)
+        )
+    }
+}
+
 @Composable
 fun InvoiceListScreen(
     viewModel: InvoiceListViewModel
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val navigator = LocalCupertinoNavigator.current
-    val isDark = isSystemInDarkTheme()
+    val tokens = rememberInvoiceListTokens(isDark = isSystemInDarkTheme())
 
-    val textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight
-    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-
-    val currentPeriod = uiState.currentPeriod
-    val savedPosition = viewModel.getScrollPosition(currentPeriod)
-    val listState = rememberSaveable(
-        currentPeriod,
-        saver = LazyListState.Saver
-    ) {
-        LazyListState(
-            firstVisibleItemIndex = savedPosition.firstVisibleIndex,
-            firstVisibleItemScrollOffset = savedPosition.firstVisibleOffset
-        )
+    val onNavigateToDetail = remember(navigator) {
+        { invNum: String, invDate: String ->
+            navigator.push(AppRoute.InvoiceDetail(invNum = invNum, invDate = invDate))
+        }
     }
-
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-        viewModel.saveScrollPosition(
-            period = currentPeriod,
-            index = listState.firstVisibleItemIndex,
-            offset = listState.firstVisibleItemScrollOffset
-        )
+    val onExportInvoice = remember(viewModel) {
+        { invNum: String ->
+            viewModel.exportInvoice(invNum)
+        }
     }
+    val onPreviousPeriod = remember(viewModel) { { viewModel.selectPreviousPeriod() } }
+    val onNextPeriod = remember(viewModel) { { viewModel.selectNextPeriod() } }
 
     ImmersiveScaffold {
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // 頂部間距 (無冗餘 Header，純粹沉浸體驗)
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 區域 1: 輕量沉浸期別選取帶 (水平置中對稱，遠離左邊界 36dp 滑動衝突區，禁止看未來)
+            // 區域 1: 輕量沉浸期別選取帶
             PeriodNavigationStrip(
-                period = uiState.currentPeriod,
+                title = uiState.periodTitle,
+                dateRange = uiState.periodDateRange,
                 canGoNext = uiState.canGoNext,
-                onPrevious = { viewModel.selectPreviousPeriod() },
-                onNext = { viewModel.selectNextPeriod() },
+                tokens = tokens,
+                onPrevious = onPreviousPeriod,
+                onNext = onNextPeriod,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
-            // 區域 2: 大器戰情消費看板 Hero Dashboard (視覺重心，大字體金額)
-            ExpenseHeroDashboard(
-                totalAmount = uiState.currentSummary?.totalAmount ?: 0L,
-                invoiceCount = uiState.currentSummary?.invoiceCount ?: 0,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
+            // 區域 2~4: 依互斥狀態分派，確保 Loading 動畫在載入完成後完全卸載
+            when (val contentState = uiState.contentState) {
+                is InvoiceListContentState.Loading -> {
+                    InvoiceListLoadingBody(
+                        tokens = tokens,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
 
-            // 區域 3: 固定分區抬頭 (恆定固定，永不隨清單滾動捲走，載入時亦恆定存在)
-            InvoiceListSectionHeader(
-                isLoading = uiState.isCurrentLoading,
-                invoiceCount = uiState.currentSummary?.invoiceCount,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
-            )
+                is InvoiceListContentState.Outdated -> {
+                    ExpenseHeroDashboard(
+                        totalAmountText = "NT$ 0",
+                        invoiceCountText = "共 0 筆發票",
+                        tokens = tokens,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                    InvoiceListSectionHeader(
+                        countText = null,
+                        tokens = tokens,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
+                    )
+                    PremiumEmptyState(
+                        title = "超出查詢期限",
+                        description = "官方僅提供近 6 個月發票",
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(bottom = 32.dp)
+                    )
+                }
 
-            // 區域 4: 語意過渡分區標籤與精緻化帳務清單
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                when {
-                    uiState.isCurrentLoading && uiState.currentSummary == null -> {
-                        InvoiceListSkeleton()
+                is InvoiceListContentState.Error -> {
+                    ExpenseHeroDashboard(
+                        totalAmountText = "NT$ 0",
+                        invoiceCountText = "共 0 筆發票",
+                        tokens = tokens,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                    InvoiceListSectionHeader(
+                        countText = null,
+                        tokens = tokens,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
+                    )
+                    PremiumEmptyState(
+                        title = "載入失敗",
+                        description = contentState.message,
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(bottom = 32.dp)
+                    )
+                }
+
+                is InvoiceListContentState.Empty -> {
+                    ExpenseHeroDashboard(
+                        totalAmountText = "NT$ 0",
+                        invoiceCountText = "共 0 筆發票",
+                        tokens = tokens,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                    InvoiceListSectionHeader(
+                        countText = "共 0 筆",
+                        tokens = tokens,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
+                    )
+                    PremiumEmptyState(
+                        title = "無發票紀錄",
+                        description = "本期尚無消費發票",
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(bottom = 32.dp)
+                    )
+                }
+
+                is InvoiceListContentState.Content -> {
+                    val summary = contentState.summary
+                    val listState = rememberSaveable(
+                        summary.period.rocPeriodCode,
+                        saver = LazyListState.Saver
+                    ) {
+                        LazyListState()
                     }
 
-                    uiState.isCurrentOutdated -> {
-                        PremiumEmptyState(
-                            title = "超出查詢期限",
-                            description = "官方僅提供近 6 個月發票",
-                            icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(bottom = 32.dp)
-                        )
-                    }
+                    ExpenseHeroDashboard(
+                        totalAmountText = summary.totalAmountText,
+                        invoiceCountText = summary.invoiceCountText,
+                        tokens = tokens,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
 
-                    uiState.currentError != null && uiState.currentSummary == null -> {
-                        PremiumEmptyState(
-                            title = "載入失敗",
-                            description = uiState.currentError ?: "請稍後再試",
-                            icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(bottom = 32.dp)
-                        )
-                    }
+                    InvoiceListSectionHeader(
+                        countText = summary.sectionCountText,
+                        tokens = tokens,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
+                    )
 
-                    uiState.currentSummary?.invoices.isNullOrEmpty() -> {
-                        PremiumEmptyState(
-                            title = "無發票紀錄",
-                            description = "本期尚無消費發票",
-                            icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(bottom = 32.dp)
-                        )
-                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        items(
+                            items = summary.items,
+                            key = { it.invNum },
+                            contentType = { "invoice_card" }
+                        ) { item ->
+                            InvoiceListItemCard(
+                                item = item,
+                                tokens = tokens,
+                                onClick = onNavigateToDetail,
+                                onExport = onExportInvoice,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                        }
 
-                    else -> {
-                        val invoices = uiState.currentSummary?.invoices ?: emptyList()
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize()
+                        item(
+                            key = "nav_safe_spacer",
+                            contentType = "spacer"
                         ) {
-                            // 發票卡片清單 (無品項圖示、商家抬頭完整多行換行、號碼與日期單行平鋪)
-                            items(
-                                items = invoices,
-                                key = { it.invNum }
-                            ) { invoice ->
-                                InvoiceListItemCard(
-                                    invoice = invoice,
-                                    isExported = uiState.isInvoiceExported(invoice.invNum),
-                                    onClick = {
-                                        navigator.push(
-                                            AppRoute.InvoiceDetail(
-                                                invNum = invoice.invNum,
-                                                invDate = invoice.invDate
-                                            )
-                                        )
-                                    },
-                                    onExport = {
-                                        viewModel.exportInvoice(invoice)
-                                    },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                )
-                            }
-
-                            item {
-                                NavigationBarsSafeSpacer()
-                            }
+                            NavigationBarsSafeSpacer()
                         }
                     }
                 }
@@ -207,24 +285,193 @@ fun InvoiceListScreen(
 }
 
 /**
- * 輕量沉浸期別選取帶 (PeriodNavigationStrip)
- * 規格保證：
- * 1. 排版整體水平置中，遠離螢幕左側 36dp 滑動手勢碰撞區。
- * 2. 使用對稱幾何向量 KeyboardArrowLeft / Right，告別視覺歪斜。
- * 3. 達當前最新期別時禁用右側箭頭，鎖定無法檢視未來月份。
+ * 參考 Yoyu SkeletonPulseClock 的同步呼吸 Loading 容器：
+ * 僅在 Loading 狀態時掛載 single InfiniteTransition，確保全畫面骨架 100% 同步呼吸，
+ * 載入完成後即徹底從 Composition 樹卸載，正常滑動時零動畫空轉。
  */
 @Composable
+private fun InvoiceListLoadingBody(
+    tokens: InvoiceListTokens,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "invoiceListSkeletonPulse")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skeletonAlpha"
+    )
+    val alphaProvider = remember { { pulseAlpha } }
+
+    Column(modifier = modifier) {
+        // Hero Dashboard 同步呼吸占位
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 8.dp,
+                    shape = tokens.heroShape,
+                    spotColor = tokens.heroSpotShadow,
+                    ambientColor = tokens.heroAmbientShadow
+                )
+                .clip(tokens.heroShape)
+                .background(tokens.surfaceColor)
+                .border(width = 1.dp, color = tokens.borderColor, shape = tokens.heroShape)
+                .padding(horizontal = 22.dp, vertical = 20.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "本期累積消費",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SkeletonPulseBlock(
+                        width = 148.dp,
+                        height = 32.dp,
+                        shape = tokens.skeletonLineShape,
+                        color = tokens.skeletonPlaceholderColor,
+                        alphaProvider = alphaProvider
+                    )
+                    SkeletonPulseBlock(
+                        width = 84.dp,
+                        height = 24.dp,
+                        shape = tokens.countBadgeShape,
+                        color = tokens.skeletonPlaceholderColor,
+                        alphaProvider = alphaProvider
+                    )
+                }
+            }
+        }
+
+        // Section Header 同步呼吸占位
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "消費紀錄",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.textSecondary
+            )
+            SkeletonPulseBlock(
+                width = 48.dp,
+                height = 13.dp,
+                shape = tokens.skeletonLineShape,
+                color = tokens.skeletonPlaceholderColor,
+                alphaProvider = alphaProvider
+            )
+        }
+
+        // 卡片清單同步呼吸骨架
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            repeat(6) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(tokens.cardShape)
+                        .background(tokens.surfaceColor)
+                        .border(width = 1.dp, color = tokens.borderColor, shape = tokens.cardShape)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SkeletonPulseBlock(
+                                width = 140.dp,
+                                height = 12.dp,
+                                shape = tokens.skeletonLineShape,
+                                color = tokens.skeletonPlaceholderColor,
+                                alphaProvider = alphaProvider
+                            )
+                            SkeletonPulseBlock(
+                                width = 46.dp,
+                                height = 16.dp,
+                                shape = tokens.tagShape,
+                                color = tokens.skeletonPlaceholderColor,
+                                alphaProvider = alphaProvider
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SkeletonPulseBlock(
+                                width = 180.dp,
+                                height = 16.dp,
+                                shape = tokens.skeletonLineShape,
+                                color = tokens.skeletonPlaceholderColor,
+                                alphaProvider = alphaProvider
+                            )
+                            SkeletonPulseBlock(
+                                width = 52.dp,
+                                height = 18.dp,
+                                shape = tokens.skeletonLineShape,
+                                color = tokens.skeletonPlaceholderColor,
+                                alphaProvider = alphaProvider
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonPulseBlock(
+    width: androidx.compose.ui.unit.Dp,
+    height: androidx.compose.ui.unit.Dp,
+    shape: Shape,
+    color: Color,
+    alphaProvider: () -> Float
+) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .graphicsLayer { alpha = alphaProvider() }
+            .clip(shape)
+            .background(color)
+    )
+}
+
+@Composable
 private fun PeriodNavigationStrip(
-    period: BillingPeriod,
+    title: String,
+    dateRange: String,
     canGoNext: Boolean,
+    tokens: InvoiceListTokens,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight
-    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -238,7 +485,7 @@ private fun PeriodNavigationStrip(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = "上一期別",
                 modifier = Modifier.size(24.dp),
-                tint = textSecondary
+                tint = tokens.textSecondary
             )
         }
 
@@ -247,18 +494,18 @@ private fun PeriodNavigationStrip(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = period.displayTitle,
+                text = title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = textPrimary
+                color = tokens.textPrimary
             )
 
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = "${period.apiStartDate} ~ ${period.queryEndDate}",
+                text = dateRange,
                 fontSize = 12.sp,
-                color = textSecondary
+                color = tokens.textSecondary
             )
         }
 
@@ -273,43 +520,34 @@ private fun PeriodNavigationStrip(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "下一期別",
                 modifier = Modifier.size(24.dp),
-                tint = textSecondary
+                tint = tokens.textSecondary
             )
         }
     }
 }
 
-/**
- * 大器戰情消費看板 (ExpenseHeroDashboard)
- * 規格保證：
- * 建立全頁強烈的視覺焦點 (Focal Point)，大字體 Typography 凸顯金額。
- */
 @Composable
 private fun ExpenseHeroDashboard(
-    totalAmount: Long,
-    invoiceCount: Int,
+    totalAmountText: String,
+    invoiceCountText: String,
+    tokens: InvoiceListTokens,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(22.dp)
-    val textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight
-    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-
     Box(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
                 elevation = 8.dp,
-                shape = shape,
-                spotColor = if (isDark) Color.Black.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.08f),
-                ambientColor = if (isDark) Color.Black.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.04f)
+                shape = tokens.heroShape,
+                spotColor = tokens.heroSpotShadow,
+                ambientColor = tokens.heroAmbientShadow
             )
-            .clip(shape)
-            .background(if (isDark) AppColors.surfaceDark else Color.White)
+            .clip(tokens.heroShape)
+            .background(tokens.surfaceColor)
             .border(
                 width = 1.dp,
-                color = if (isDark) AppColors.borderDark else AppColors.borderLight,
-                shape = shape
+                color = tokens.borderColor,
+                shape = tokens.heroShape
             )
             .padding(horizontal = 22.dp, vertical = 20.dp)
     ) {
@@ -320,7 +558,7 @@ private fun ExpenseHeroDashboard(
                 text = "本期累積消費",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = textSecondary
+                color = tokens.textSecondary
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -331,23 +569,23 @@ private fun ExpenseHeroDashboard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "NT$ $totalAmount",
+                    text = totalAmountText,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = textPrimary
+                    color = tokens.textPrimary
                 )
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
+                        .clip(tokens.countBadgeShape)
+                        .background(tokens.badgeBgColor)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "共 $invoiceCount 筆發票",
+                        text = invoiceCountText,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = textSecondary
+                        color = tokens.textSecondary
                     )
                 }
             }
@@ -355,34 +593,12 @@ private fun ExpenseHeroDashboard(
     }
 }
 
-/**
- * 發票清單固定分區抬頭 (InvoiceListSectionHeader)
- * 規格保證：
- * 1. 恆定固定於看板下方，絕不隨列表滾動捲走。
- * 2. 載入中 (isLoading) 恆定展示「消費紀錄」，右側筆數展示微骨架脈衝塊。
- * 3. 載入完成平滑展示「共 X 筆」。
- */
 @Composable
 private fun InvoiceListSectionHeader(
-    isLoading: Boolean,
-    invoiceCount: Int?,
+    countText: String?,
+    tokens: InvoiceListTokens,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-    val placeholderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-
-    val transition = rememberInfiniteTransition(label = "headerSkeletonPulse")
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "headerSkeletonAlpha"
-    )
-
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -392,63 +608,31 @@ private fun InvoiceListSectionHeader(
             text = "消費紀錄",
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = textSecondary
+            color = tokens.textSecondary
         )
 
-        if (isLoading && invoiceCount == null) {
-            Box(
-                modifier = Modifier
-                    .width(48.dp)
-                    .height(13.dp)
-                    .alpha(alpha)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(placeholderColor)
-            )
-        } else if (invoiceCount != null) {
+        if (countText != null) {
             Text(
-                text = "共 $invoiceCount 筆",
+                text = countText,
                 fontSize = 12.sp,
-                color = textSecondary
+                color = tokens.textSecondary
             )
         }
     }
 }
 
-/**
- * 精緻化發票卡片 (InvoiceListItemCard)
- * 規格保證：
- * 1. 無品項圖示，釋放完整橫向空間。
- * 2. 商家抬頭完整顯示，支援自然多行換行，不截斷。
- * 3. 發票號碼與開立日期單行平鋪，絕不發生斷字折行。
- * 4. 僅顯示開立日期 (invoice.invDate)，不顯示秒數時間。
- */
-/**
- * 發票記帳傳送狀態標籤 (ExportStatusTag)。
- * 規格保證：
- * 1. 恆定佔據卡片右上角錨點，確保清單每張卡片右上角與右下角金額欄對齊線恆等，消除視覺斷層。
- * 2. 已傳送：主題翡翠綠底色搭配綠色微圓點與「已傳送」字樣。
- * 3. 未傳送：低對比柔和中性灰底色搭配冷灰微圓點與「未傳送」字樣，維持層次且不喧賓奪主。
- */
 @Composable
 private fun ExportStatusTag(
     isExported: Boolean,
+    tokens: InvoiceListTokens,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val bgColor = if (isExported) {
-        if (isDark) Color(0x2610B981) else Color(0x1A10B981)
-    } else {
-        if (isDark) Color(0x14FFFFFF) else Color(0x0A000000)
-    }
-    val contentColor = if (isExported) {
-        AppColors.success
-    } else {
-        if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-    }
+    val bgColor = if (isExported) tokens.exportedTagBg else tokens.unexportedTagBg
+    val contentColor = if (isExported) AppColors.success else tokens.textSecondary
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(tokens.tagShape)
             .background(bgColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -469,43 +653,37 @@ private fun ExportStatusTag(
     }
 }
 
-/**
- * 精緻化發票卡片 (InvoiceListItemCard)。
- * 規格保證：
- * 1. 頂部中繼列：發票號碼與日期置頂，分享按鈕緊接於字串結尾（固定 24dp 絕不壓縮），右上角對齊「已傳送/未傳送」狀態標籤。
- * 2. 主內容列：商家抬頭完整顯示，支援自然折行；右側金額與箭頭獨立排版，徹底解決橫向寬度擠壓裁切問題。
- * 3. 獨立事件處理：點擊分享按鈕只觸發外部記帳，絕不觸發卡片點擊跳轉。
- */
 @Composable
 private fun InvoiceListItemCard(
-    invoice: InvoiceHeader,
-    isExported: Boolean,
-    onClick: () -> Unit,
-    onExport: () -> Unit,
+    item: InvoiceListItemUiModel,
+    tokens: InvoiceListTokens,
+    onClick: (invNum: String, invDate: String) -> Unit,
+    onExport: (invNum: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(16.dp)
-    val textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight
-    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
+    val cardClick = remember(item.invNum, item.invDate, onClick) {
+        { onClick(item.invNum, item.invDate) }
+    }
+    val exportClick = remember(item.invNum, onExport) {
+        { onExport(item.invNum) }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(if (isDark) AppColors.surfaceDark else Color.White)
+            .clip(tokens.cardShape)
+            .background(tokens.surfaceColor)
             .border(
                 width = 1.dp,
-                color = if (isDark) AppColors.borderDark else AppColors.borderLight,
-                shape = shape
+                color = tokens.borderColor,
+                shape = tokens.cardShape
             )
-            .clickable(onClick = onClick)
+            .clickable(onClick = cardClick)
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            // 上層：中繼元資訊列 (號碼 · 日期 [分享按鈕] ── 右側 [已傳送 / 未傳送 Tag])
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -517,77 +695,75 @@ private fun InvoiceListItemCard(
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Text(
-                        text = invoice.formattedInvNum,
+                        text = item.formattedInvNum,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
-                        color = textSecondary
+                        color = tokens.textSecondary
                     )
 
                     Text(
                         text = "·",
                         fontSize = 12.sp,
-                        color = textSecondary
+                        color = tokens.textSecondary
                     )
 
                     Text(
-                        text = invoice.invDate,
+                        text = item.invDate,
                         fontSize = 12.sp,
-                        color = textSecondary
+                        color = tokens.textSecondary
                     )
 
-                    // 緊接在字串結尾的快捷分享記帳按鈕 (固定 24dp 絕不壓縮，獨立點擊不觸發卡片跳轉)
                     Box(
                         modifier = Modifier
                             .requiredSize(24.dp)
                             .clip(CircleShape)
                             .clickable(
                                 role = Role.Button,
-                                onClick = onExport
+                                onClick = exportClick
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = if (isExported) "已傳送至 EquityTracker (點擊可重新傳送)" else "傳送至 EquityTracker",
+                            contentDescription = item.exportContentDescription,
                             modifier = Modifier.size(13.dp),
-                            tint = if (isExported) AppColors.success else textSecondary
+                            tint = if (item.isExported) AppColors.success else tokens.textSecondary
                         )
                     }
                 }
 
-                // 右上角狀態 Tag (恆定渲染：已傳送 / 未傳送，確保右側上下結構一致)
-                ExportStatusTag(isExported = isExported)
+                ExportStatusTag(
+                    isExported = item.isExported,
+                    tokens = tokens
+                )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // 下層：主內容列 (商家抬頭完整顯示 ── 右側金額與箭頭)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 商家抬頭：享有左側完整寬度，支援自然折行，無 ellipsis
                 Text(
-                    text = invoice.sellerName.ifBlank { "電子發票" },
+                    text = item.sellerDisplayName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = textPrimary,
+                    color = tokens.textPrimary,
                     lineHeight = 20.sp,
                     modifier = Modifier.weight(1f)
                 )
 
                 Spacer(modifier = Modifier.width(14.dp))
 
-                // 金額與進入明細箭頭
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "$${invoice.amount}",
+                        text = item.formattedAmount,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
-                        color = textPrimary
+                        color = tokens.textPrimary
                     )
 
                     Spacer(modifier = Modifier.width(4.dp))
@@ -596,85 +772,7 @@ private fun InvoiceListItemCard(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "查看明細",
                         modifier = Modifier.size(18.dp),
-                        tint = textSecondary
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 載入中骨架屏 (InvoiceListSkeleton)
- */
-@Composable
-private fun InvoiceListSkeleton() {
-    val isDark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(16.dp)
-    val placeholderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-
-    val transition = rememberInfiniteTransition(label = "skeletonPulse")
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "skeletonAlpha"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        repeat(5) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-                    .clip(shape)
-                    .background(if (isDark) AppColors.surfaceDark else Color.White)
-                    .border(
-                        width = 1.dp,
-                        color = if (isDark) AppColors.borderDark else AppColors.borderLight,
-                        shape = shape
-                    )
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Box(
-                            modifier = Modifier
-                                .width(140.dp)
-                                .height(14.dp)
-                                .alpha(alpha)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(placeholderColor)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(180.dp)
-                                .height(11.dp)
-                                .alpha(alpha)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(placeholderColor)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .width(52.dp)
-                            .height(18.dp)
-                            .alpha(alpha)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(placeholderColor)
+                        tint = tokens.textSecondary
                     )
                 }
             }
