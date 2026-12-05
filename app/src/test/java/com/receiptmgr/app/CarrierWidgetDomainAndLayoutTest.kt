@@ -129,7 +129,19 @@ class CarrierWidgetDomainAndLayoutTest {
         assertTrue(spec.showHeaderRow)
         assertTrue(spec.showBrandBadge)
         assertFalse(spec.useCompactFooter)
-        assertTrue(spec.barcodeHeight in 56.dp..78.dp)
+        assertTrue(spec.barcodeHeight in 60.dp..82.dp)
+        assertTrue(spec.headerToBarcodeGap in 8.dp..13.dp)
+        assertTrue(spec.barcodeToFooterGap in 8.dp..13.dp)
+    }
+
+    @Test
+    fun `layout spec handles real OneUI 4x2 grid size without loose vertical stretching`() {
+        val spec = WidgetLayoutSpec.from(DpSize(254.dp, 177.dp))
+
+        assertEquals(WidgetSizeTier.STANDARD, spec.tier)
+        assertTrue(spec.barcodeHeight in 60.dp..82.dp)
+        assertTrue(spec.headerToBarcodeGap <= 13.dp)
+        assertTrue(spec.barcodeToFooterGap <= 13.dp)
     }
 
     @Test

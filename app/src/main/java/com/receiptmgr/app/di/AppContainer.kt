@@ -155,7 +155,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     }
 
     override val barcodeBitmapRenderer: BarcodeBitmapRenderer by lazy {
-        BarcodeBitmapRenderer(encoder = barcodeEncoder)
+        BarcodeBitmapRenderer()
     }
 
     override val authRepository: AuthRepository by lazy {

@@ -94,7 +94,7 @@ private fun ReadyBarcodeContent(
     ) {
         if (spec.showHeaderRow) {
             CarrierHeaderRow(spec = spec)
-            Spacer(modifier = GlanceModifier.defaultWeight())
+            Spacer(modifier = GlanceModifier.height(spec.headerToBarcodeGap))
         }
 
         BarcodeStage(
@@ -102,7 +102,7 @@ private fun ReadyBarcodeContent(
             barcodeBitmap = barcodeBitmap
         )
 
-        Spacer(modifier = GlanceModifier.defaultWeight())
+        Spacer(modifier = GlanceModifier.height(spec.barcodeToFooterGap))
 
         if (spec.useCompactFooter) {
             CompactBottomRow(barcode = barcode, spec = spec)

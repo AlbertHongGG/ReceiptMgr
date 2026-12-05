@@ -25,8 +25,8 @@ enum class WidgetSizeTier {
 
 /**
  * 純邏輯比例佈局規格器。
- * 依據系統實際分配給小工具的 [DpSize] 計算各元素尺寸、圓角、字級與顯隱策略，
- * 確保在任何桌面網格尺寸下皆維持精緻專業的視覺比例。
+ * 依據系統實際分配給小工具的 [DpSize] 精確計算各元素尺寸、圓角、字級與固定垂直間距，
+ * 避免使用無上限的彈性留白撐開版面，確保實機網格下維持緊湊、對稱且精緻的視覺比例。
  */
 data class WidgetLayoutSpec(
     val tier: WidgetSizeTier,
@@ -40,7 +40,9 @@ data class WidgetLayoutSpec(
     val dotToTitleGap: Dp,
     val titleFontSize: TextUnit,
     val brandFontSize: TextUnit,
+    val headerToBarcodeGap: Dp,
     val barcodeHeight: Dp,
+    val barcodeToFooterGap: Dp,
     val barcodePlateCornerRadius: Dp,
     val barcodePlatePaddingHorizontal: Dp,
     val barcodePlatePaddingVertical: Dp,
@@ -49,7 +51,7 @@ data class WidgetLayoutSpec(
     companion object {
         private const val COMPACT_HEIGHT_THRESHOLD_DP = 110f
         private const val NARROW_WIDTH_THRESHOLD_DP = 220f
-        private const val EXPANDED_HEIGHT_THRESHOLD_DP = 185f
+        private const val EXPANDED_HEIGHT_THRESHOLD_DP = 195f
 
         fun from(size: DpSize): WidgetLayoutSpec {
             val widthDp = size.width.value.coerceAtLeast(120f)
@@ -75,9 +77,11 @@ data class WidgetLayoutSpec(
                     dotToTitleGap = 6.dp,
                     titleFontSize = 11.sp,
                     brandFontSize = 10.sp,
+                    headerToBarcodeGap = 0.dp,
                     barcodeHeight = (heightDp * 0.56f).coerceIn(38f, 54f).dp,
+                    barcodeToFooterGap = 6.dp,
                     barcodePlateCornerRadius = 8.dp,
-                    barcodePlatePaddingHorizontal = 4.dp,
+                    barcodePlatePaddingHorizontal = 2.dp,
                     barcodePlatePaddingVertical = 4.dp,
                     codeFontSize = 13.sp
                 )
@@ -94,9 +98,11 @@ data class WidgetLayoutSpec(
                     dotToTitleGap = 6.dp,
                     titleFontSize = 12.sp,
                     brandFontSize = 10.sp,
+                    headerToBarcodeGap = 8.dp,
                     barcodeHeight = (heightDp * 0.42f).coerceIn(50f, 68f).dp,
+                    barcodeToFooterGap = 8.dp,
                     barcodePlateCornerRadius = 8.dp,
-                    barcodePlatePaddingHorizontal = 3.dp,
+                    barcodePlatePaddingHorizontal = 2.dp,
                     barcodePlatePaddingVertical = 4.dp,
                     codeFontSize = 15.sp
                 )
@@ -104,7 +110,7 @@ data class WidgetLayoutSpec(
                 WidgetSizeTier.STANDARD -> WidgetLayoutSpec(
                     tier = tier,
                     cornerRadius = 20.dp,
-                    horizontalPadding = 18.dp,
+                    horizontalPadding = 16.dp,
                     verticalPadding = 14.dp,
                     showHeaderRow = true,
                     showBrandBadge = true,
@@ -113,9 +119,11 @@ data class WidgetLayoutSpec(
                     dotToTitleGap = 8.dp,
                     titleFontSize = 13.sp,
                     brandFontSize = 10.sp,
-                    barcodeHeight = (heightDp * 0.44f).coerceIn(56f, 78f).dp,
+                    headerToBarcodeGap = (heightDp * 0.065f).coerceIn(8f, 13f).dp,
+                    barcodeHeight = (heightDp * 0.45f).coerceIn(60f, 82f).dp,
+                    barcodeToFooterGap = (heightDp * 0.065f).coerceIn(8f, 13f).dp,
                     barcodePlateCornerRadius = 10.dp,
-                    barcodePlatePaddingHorizontal = 4.dp,
+                    barcodePlatePaddingHorizontal = 2.dp,
                     barcodePlatePaddingVertical = 5.dp,
                     codeFontSize = 17.sp
                 )
@@ -132,9 +140,11 @@ data class WidgetLayoutSpec(
                     dotToTitleGap = 8.dp,
                     titleFontSize = 14.sp,
                     brandFontSize = 11.sp,
+                    headerToBarcodeGap = 14.dp,
                     barcodeHeight = (heightDp * 0.42f).coerceIn(72f, 96f).dp,
+                    barcodeToFooterGap = 14.dp,
                     barcodePlateCornerRadius = 12.dp,
-                    barcodePlatePaddingHorizontal = 6.dp,
+                    barcodePlatePaddingHorizontal = 4.dp,
                     barcodePlatePaddingVertical = 6.dp,
                     codeFontSize = 19.sp
                 )

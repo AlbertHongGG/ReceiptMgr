@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="60dp"
+    android:viewportWidth="136"
+    android:viewportHeight="40">
+    <!-- Pure Code 39 /8J722KT preview bars -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8,0h1v40h-1z M11,0h1v40h-1z M14,0h2v40h-2z M17,0h2v40h-2z M20,0h1v40h-1z M22,0h1v40h-1z M25,0h1v40h-1z M29,0h1v40h-1z M31,0h1v40h-1z M34,0h2v40h-2z M37,0h1v40h-1z M39,0h1v40h-1z M42,0h1v40h-1z M44,0h2v40h-2z M47,0h1v40h-1z M50,0h1v40h-1z M52,0h1v40h-1z M54,0h1v40h-1z M56,0h1v40h-1z M59,0h2v40h-2z M62,0h1v40h-1z M64,0h1v40h-1z M66,0h1v40h-1z M68,0h2v40h-2z M71,0h1v40h-1z M73,0h2v40h-2z M76,0h1v40h-1z M78,0h1v40h-1z M80,0h2v40h-2z M83,0h1v40h-1z M85,0h2v40h-2z M88,0h1v40h-1z M90,0h2v40h-2z M93,0h1v40h-1z M95,0h1v40h-1z M97,0h2v40h-2z M100,0h1v40h-1z M102,0h1v40h-1z M104,0h1v40h-1z M107,0h2v40h-2z M110,0h2v40h-2z M113,0h1v40h-1z M115,0h2v40h-2z M118,0h1v40h-1z M120,0h1v40h-1z M123,0h1v40h-1z M126,0h2v40h-2z M129,0h2v40h-2z M132,0h1v40h-1z" />
+</vector>
