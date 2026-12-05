@@ -1,8 +1,17 @@
 package com.receiptmgr.app.domain.model.integration.equitytracker
 
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
+import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+/**
+ * EquityTracker 收據匯入整合協定常數（Protocol v4 單一事實來源）。
+ */
+object EquityTrackerProtocol {
+    const val SCHEMA_VERSION = 4
+    const val DEFAULT_TAIWAN_INVOICE_CURRENCY = "TWD"
+}
 
 /**
  * 對接 EquityTracker 所需之營業人資訊值物件契約 (對齊 EquityTracker MerchantInfo)。
@@ -15,25 +24,29 @@ data class EquityTrackerMerchantInfoDto(
 )
 
 /**
- * 對接 EquityTracker 所需之消費品項明細資料傳輸契約 (DTO)。
+ * 對接 EquityTracker 所需之消費品項明細資料傳輸契約 (Protocol v4 DTO)。
+ *
+ * - [amount]：精確十進位字串（如 `"95"`、`"12.50"`），由接收端以 `BigDecimal` 轉最小單位整數。
  */
 @Serializable
 data class EquityTrackerReceiptItemDto(
     @SerialName("name") val name: String,
-    @SerialName("amount") val amount: Double,
+    @SerialName("amount") val amount: String,
     @SerialName("quantity") val quantity: Int = 1
 )
 
 /**
- * 對接 EquityTracker 所需之收據整體資料傳輸契約 (Protocol v3 DTO)。
+ * 對接 EquityTracker 所需之收據整體資料傳輸契約 (Protocol v4 DTO)。
  *
  * - [title]：交易顯示標題（對應 EquityTracker `transactions.title`）。
+ * - [currency]：ISO 4217 三碼大寫幣別代碼（台灣電子發票固定為 `"TWD"`）。
  * - [merchantInfo]：結構化營業人資訊（對應 `merchantName` / `taxId` / `address`）。
  */
 @Serializable
 data class EquityTrackerReceiptPayloadDto(
     @SerialName("idempotencyKey") val idempotencyKey: String? = null,
     @SerialName("title") val title: String,
+    @SerialName("currency") val currency: String,
     @SerialName("merchantInfo") val merchantInfo: EquityTrackerMerchantInfoDto? = null,
     @SerialName("date") val date: String?,
     @SerialName("items") val items: List<EquityTrackerReceiptItemDto>
@@ -100,9 +113,15 @@ data class BatchExportResult(
 object EquityTrackerPayloadMapper {
 
     /**
-     * 將 [InvoiceDetail] 轉換為符合 EquityTracker Protocol v3 規格的 [EquityTrackerReceiptPayloadDto]。
+     * 將 [InvoiceDetail] 轉換為符合 EquityTracker Protocol v4 規格的 [EquityTrackerReceiptPayloadDto]。
      */
-    fun toDto(detail: InvoiceDetail): EquityTrackerReceiptPayloadDto {
+    fun toDto(
+        detail: InvoiceDetail,
+        currencyCode: String = EquityTrackerProtocol.DEFAULT_TAIWAN_INVOICE_CURRENCY
+    ): EquityTrackerReceiptPayloadDto {
+        val normalizedCurrency = currencyCode.trim().uppercase(Locale.US)
+        require(normalizedCurrency.isNotEmpty()) { "currencyCode must not be blank" }
+
         val isoDate = formatIsoDate(detail.invDate, detail.invoiceTime)
 
         val normalizedName = detail.sellerName.trim().ifBlank { null }
@@ -123,7 +142,7 @@ object EquityTrackerPayloadMapper {
             listOf(
                 EquityTrackerReceiptItemDto(
                     name = normalizedName ?: "發票消費",
-                    amount = detail.amount.toDouble(),
+                    amount = detail.amount.toString(),
                     quantity = 1
                 )
             )
@@ -131,15 +150,16 @@ object EquityTrackerPayloadMapper {
             detail.items.map { item ->
                 EquityTrackerReceiptItemDto(
                     name = item.description.ifBlank { "一般品項" },
-                    amount = item.amount.toDouble(),
+                    amount = item.amount.toString(),
                     quantity = parseQuantity(item.quantity)
                 )
             }
         }
 
         return EquityTrackerReceiptPayloadDto(
-            idempotencyKey = detail.invNum.trim().uppercase().ifBlank { null },
+            idempotencyKey = detail.invNum.trim().uppercase(Locale.US).ifBlank { null },
             title = normalizedName ?: "收據消費",
+            currency = normalizedCurrency,
             merchantInfo = merchantInfo,
             date = isoDate,
             items = items

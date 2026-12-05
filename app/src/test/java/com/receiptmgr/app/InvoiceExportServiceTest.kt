@@ -108,6 +108,7 @@ class InvoiceExportServiceTest {
         assertEquals(1, transport.sentBatches.size)
         assertEquals(ExportMode.FORCE_INSERT, transport.sentBatches.first().second)
         assertEquals("AB12345678", transport.sentBatches.first().first.first().idempotencyKey)
+        assertEquals("TWD", transport.sentBatches.first().first.first().currency)
         assertTrue(exportRepo.isExported("AB12345678"))
     }
 
@@ -228,9 +229,10 @@ class InvoiceExportServiceTest {
         assertTrue(outcome is ExportItemOutcome.Imported)
         val payload = transport.sentBatches.first().first.first()
         assertEquals("EF11223344", payload.idempotencyKey)
+        assertEquals("TWD", payload.currency)
         assertEquals(1, payload.items.size)
         assertEquals("路易莎咖啡", payload.items[0].name)
-        assertEquals(150.0, payload.items[0].amount, 0.001)
+        assertEquals("150", payload.items[0].amount)
         assertTrue(exportRepo.isExported("EF11223344"))
     }
 }

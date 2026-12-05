@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportItemResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
+import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerProtocol
 import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerReceiptPayloadDto
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
@@ -16,7 +17,7 @@ import kotlinx.serialization.json.Json
 import org.json.JSONArray
 
 /**
- * 透過 Android ContentProvider.call() 與 EquityTracker 進行無頭批次 IPC 通訊 (Protocol v3)。
+ * 透過 Android ContentProvider.call() 與 EquityTracker 進行無頭批次 IPC 通訊 (Protocol v4)。
  *
  * 優勢：
  * 1. 完全符合 Android 10–15 背景執行規範（無須啟動 Activity，不受 BAL 限制）。
@@ -31,11 +32,12 @@ class AndroidEquityTrackerTransport(
     companion object {
         const val TARGET_AUTHORITY = "com.jasonhong.equitytracker.receipt.import"
         const val METHOD_IMPORT_BATCH = "import_receipts_batch"
-        const val PROTOCOL_VERSION = 3
+        const val PROTOCOL_VERSION = EquityTrackerProtocol.SCHEMA_VERSION
 
         private const val KEY_SCHEMA_VERSION = "schema_version"
         private const val KEY_PAYLOADS_JSON = "payloads_json"
         private const val KEY_IMPORT_MODE = "import_mode"
+        private const val KEY_SOURCE_APP = "source_app"
         private const val KEY_STATUS = "status"
         private const val KEY_ERROR_MESSAGE = "error_message"
         private const val KEY_RESULTS_JSON = "results_json"
@@ -55,6 +57,7 @@ class AndroidEquityTrackerTransport(
             putInt(KEY_SCHEMA_VERSION, PROTOCOL_VERSION)
             putString(KEY_PAYLOADS_JSON, json.encodeToString(payloads))
             putString(KEY_IMPORT_MODE, exportMode.name)
+            putString(KEY_SOURCE_APP, context.packageName)
         }
 
         val response = try {

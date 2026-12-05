@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class EquityTrackerPayloadMapperTest {
@@ -17,7 +18,7 @@ class EquityTrackerPayloadMapperTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun testStandardDetailMappingWithMerchantInfo() {
+    fun testStandardDetailMappingWithMerchantInfoAndDefaultTwdCurrency() {
         val detail = InvoiceDetail(
             invNum = "AB12345678",
             invPeriod = "11512",
@@ -37,16 +38,42 @@ class EquityTrackerPayloadMapperTest {
 
         assertEquals("AB12345678", dto.idempotencyKey)
         assertEquals("全聯實業股份有限公司", dto.title)
+        assertEquals("TWD", dto.currency)
         assertNotNull(dto.merchantInfo)
         assertEquals("全聯實業股份有限公司", dto.merchantInfo?.name)
         assertEquals("22880011", dto.merchantInfo?.taxId)
         assertEquals("台北市中山區", dto.merchantInfo?.address)
         assertEquals("2026-11-10T14:35:20", dto.date)
         assertEquals(2, dto.items.size)
+        assertEquals("95", dto.items[0].amount)
+        assertEquals("120", dto.items[1].amount)
 
         val jsonString = json.encodeToString(dto)
         val decoded = json.decodeFromString<EquityTrackerReceiptPayloadDto>(jsonString)
         assertEquals(dto, decoded)
+    }
+
+    @Test
+    fun testCustomCurrencyNormalizationAndBlankValidation() {
+        val detail = InvoiceDetail(
+            invNum = "JP99887766",
+            invPeriod = "11512",
+            sellerName = "一蘭拉麵",
+            sellerBan = "",
+            sellerAddress = "東京都新宿區",
+            amount = 1080,
+            invDate = "2026-12-04",
+            invoiceTime = "19:30:00",
+            items = emptyList()
+        )
+
+        val dto = EquityTrackerPayloadMapper.toDto(detail, currencyCode = " jpy ")
+        assertEquals("JPY", dto.currency)
+        assertEquals("1080", dto.items[0].amount)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            EquityTrackerPayloadMapper.toDto(detail, currencyCode = "   ")
+        }
     }
 
     @Test
@@ -66,13 +93,14 @@ class EquityTrackerPayloadMapperTest {
         val dto = EquityTrackerPayloadMapper.toDto(detail)
 
         assertEquals("統一超商", dto.title)
+        assertEquals("TWD", dto.currency)
         assertEquals("統一超商", dto.merchantInfo?.name)
         assertNull(dto.merchantInfo?.taxId)
         assertNull(dto.merchantInfo?.address)
         assertEquals("2026-11-09T00:00:00", dto.date)
         assertEquals(1, dto.items.size)
         assertEquals("統一超商", dto.items[0].name)
-        assertEquals(85.0, dto.items[0].amount, 0.001)
+        assertEquals("85", dto.items[0].amount)
         assertEquals(1, dto.items[0].quantity)
     }
 
@@ -120,10 +148,12 @@ class EquityTrackerPayloadMapperTest {
         )
         val dto = EquityTrackerPayloadMapper.toDto(synthesizedDetail)
 
+        assertEquals("TWD", dto.currency)
         assertEquals("全聯實業股份有限公司新興七賢二分公司", dto.title)
         assertEquals("12345678", dto.merchantInfo?.taxId)
         assertEquals("高雄市新興區", dto.merchantInfo?.address)
         assertEquals("2026-09-23T15:20:11", dto.date)
         assertEquals(1, dto.items.size)
+        assertEquals("177", dto.items[0].amount)
     }
 }
