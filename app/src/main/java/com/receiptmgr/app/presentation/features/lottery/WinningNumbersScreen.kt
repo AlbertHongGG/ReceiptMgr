@@ -208,17 +208,16 @@ fun WinningNumbersScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(bottom = 16.dp)
                     ) {
-                        // 1. 精簡單行領獎資訊條（不佔獨立大卡、不換行）
-                        ClaimPeriodInlineStrip(
-                            detail = detail,
-                            tokens = tokens,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-
-                        // 2. 開獎號碼主卡片（頁面核心視覺焦點）
+                        // 1. 開獎號碼區塊（標題列右側整合領獎期間與狀態膠囊）
                         SectionTitleRow(
                             title = "開獎號碼",
-                            tokens = tokens
+                            tokens = tokens,
+                            trailing = {
+                                ClaimPeriodTrailingBadge(
+                                    detail = detail,
+                                    tokens = tokens
+                                )
+                            }
                         )
                         WinningNumbersMainCard(
                             detail = detail,
@@ -227,7 +226,7 @@ fun WinningNumbersScreen(
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
 
-                        // 3. 自動匯款排程
+                        // 2. 自動匯款排程
                         if (detail.remitSchedules.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(14.dp))
                             SectionTitleRow(
@@ -307,10 +306,9 @@ private fun WinningNumbersStatePlaceholder(
 }
 
 @Composable
-private fun ClaimPeriodInlineStrip(
+private fun ClaimPeriodTrailingBadge(
     detail: WinningNumbersDetailUiModel,
-    tokens: WinningNumbersTokens,
-    modifier: Modifier = Modifier
+    tokens: WinningNumbersTokens
 ) {
     val (badgeBg, badgeTextColor) = when (detail.claimStatusType) {
         ClaimStatusBadgeType.CLAIMING -> tokens.successBg to AppColors.success
@@ -319,58 +317,60 @@ private fun ClaimPeriodInlineStrip(
     }
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(tokens.surfaceColor)
-            .border(width = 1.dp, color = tokens.borderColor, shape = RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .clip(tokens.pillShape)
-                .background(badgeBg)
-                .padding(horizontal = 8.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = detail.claimStatusText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = badgeTextColor,
-                maxLines = 1
-            )
-        }
-
-        Spacer(modifier = Modifier.width(5.dp))
-
         Text(
-            text = "${detail.claimDateRangeText}",
-            fontSize = 12.sp,
+            text = detail.claimDateRangeText,
+            fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
             color = tokens.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(badgeBg)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = detail.claimStatusText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = badgeTextColor,
+                maxLines = 1
+            )
+        }
     }
 }
 
 @Composable
 private fun SectionTitleRow(
     title: String,
-    tokens: WinningNumbersTokens
+    tokens: WinningNumbersTokens,
+    trailing: (@Composable () -> Unit)? = null
 ) {
-    Text(
-        text = title,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        color = tokens.textSecondary,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
-    )
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.textSecondary
+        )
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            trailing()
+        }
+    }
 }
 
 @Composable
@@ -724,27 +724,17 @@ private fun WinningNumbersLoadingBody(
     val alphaProvider = remember { { pulseAlpha } }
 
     Column(modifier = modifier.padding(horizontal = 16.dp)) {
-        // 單行領獎資訊條占位
-        Box(
+        // 標題列占位
+        Row(
             modifier = Modifier
-                .padding(vertical = 8.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(tokens.surfaceColor)
-                .border(width = 1.dp, color = tokens.borderColor, shape = RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SkeletonBlock(68.dp, 18.dp, tokens.pillShape, tokens.skeletonPlaceholderColor, alphaProvider)
-                SkeletonBlock(160.dp, 14.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
-            }
+            SkeletonBlock(56.dp, 14.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
+            SkeletonBlock(164.dp, 14.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         // 號碼主卡片占位
         Box(
