@@ -7,6 +7,7 @@ import com.receiptmgr.app.domain.model.log.ApiLogModel
 import com.receiptmgr.app.domain.model.log.ApiLogRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,28 +16,33 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
 import kotlin.random.Random
 
 /**
  * API 通訊稽核日誌管理器 (ApiLogManager)。
- * 1:1 對標 LensWise 核心日誌引擎：
- * 1. 記憶體解耦快讀（Memory Decoupling）：列表載入僅自檔名與屬性讀取輕量元資料，拒絕在 Heap 常駐巨量 JSON。
- * 2. 確定性分類過濾與分頁支援：支援各領域類別篩選與專屬空狀態。
- * 3. 顆粒化刪除管理：支援長按拖曳單筆銷毀、分類批次抹除與全域清空。
+ *
+ * 核心架構：
+ * 1. 單一序列執行緒通道 (limitedParallelism(1))：保證磁碟讀寫與記憶體 StateFlow 更新嚴格依序，杜絕競態。
+ * 2. 增量狀態更新 (O(1) / 記憶體過濾)：寫入與刪除後直接增量更新 logsFlow，徹底消滅 O(N²) 全目錄重掃。
+ * 3. 容量上限自動修剪 (MAX_LOG_COUNT = 200)：自動淘汰最舊日誌檔，防止磁碟與記憶體無限膨脹。
  */
-class ApiLogManager(private val context: Context) {
+@OptIn(ExperimentalCoroutinesApi::class)
+class ApiLogManager(
+    context: Context,
+    logDirectory: File? = null,
+    externalScope: CoroutineScope? = null
+) {
 
     companion object {
         private const val TAG = "ApiLogManager"
         private const val PREF_KEY_LOGGING_ENABLED = "pref_api_logging_enabled"
         private const val PREFS_NAME = "receipt_mgr_settings"
+        const val MAX_LOG_COUNT = 200
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val logDir = File(context.filesDir, "logs/api").apply {
+    val logDir: File = (logDirectory ?: File(context.filesDir, "logs/api")).apply {
         if (!exists()) mkdirs()
     }
 
@@ -47,7 +53,9 @@ class ApiLogManager(private val context: Context) {
         ignoreUnknownKeys = true
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serialDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val scope = externalScope ?: CoroutineScope(SupervisorJob() + serialDispatcher)
+
     private val _logsFlow = MutableStateFlow<List<ApiLogModel>>(emptyList())
     val logsFlow: StateFlow<List<ApiLogModel>> = _logsFlow.asStateFlow()
 
@@ -68,26 +76,61 @@ class ApiLogManager(private val context: Context) {
 
         scope.launch {
             try {
-                val now = Date()
-                val yyyyMMdd = SimpleDateFormat("yyyyMMdd", Locale.US).format(now)
-                val hhmmss = SimpleDateFormat("HHmmss", Locale.US).format(now)
-                val random = Random.nextInt(100000, 999999)
-
+                val now = Instant.now()
+                val randomSuffix = Random.nextInt(100000, 999999)
                 val category = ApiCategoryType.fromEndpoint(record.endpoint)
-                // 定長檔名協議：yyyyMMdd_HHmmss_category_status_durationMs_random.json
-                val fileName = "${yyyyMMdd}_${hhmmss}_${category.id}_${record.status}_${record.durationMs}_${random}.json"
+                val fileName = ApiLogFileNameCodec.createFileName(
+                    instant = now,
+                    category = category,
+                    status = record.status,
+                    durationMs = record.durationMs,
+                    randomSuffix = randomSuffix
+                )
                 val file = File(logDir, fileName)
 
                 val recordToWrite = if (record.timestamp.isEmpty()) {
-                    val isoTimestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(now)
-                    record.copy(timestamp = isoTimestamp, categoryId = category.id, agentName = category.displayName)
+                    record.copy(
+                        timestamp = ApiLogFileNameCodec.formatIsoTimestamp(now),
+                        categoryId = category.id,
+                        agentName = category.displayName
+                    )
                 } else {
-                    record.copy(categoryId = category.id, agentName = category.displayName)
+                    record.copy(
+                        categoryId = category.id,
+                        agentName = category.displayName
+                    )
                 }
 
-                val jsonString = logJson.encodeToString(recordToWrite)
-                file.writeText(jsonString)
-                reload()
+                file.writeText(logJson.encodeToString(recordToWrite))
+
+                val newModel = ApiLogModel(
+                    id = fileName,
+                    file = file,
+                    title = category.displayName,
+                    endpoint = recordToWrite.endpoint.ifBlank { category.displayName },
+                    method = recordToWrite.method,
+                    status = recordToWrite.status,
+                    durationMs = recordToWrite.durationMs,
+                    displayTime = ApiLogFileNameCodec.formatDisplayTime(now),
+                    timestamp = now.toEpochMilli(),
+                    category = category,
+                    isSuccess = recordToWrite.isSuccess
+                )
+
+                val updated = buildList(capacity = minOf(_logsFlow.value.size + 1, MAX_LOG_COUNT)) {
+                    add(newModel)
+                    addAll(_logsFlow.value)
+                }
+
+                if (updated.size > MAX_LOG_COUNT) {
+                    val kept = updated.take(MAX_LOG_COUNT)
+                    updated.drop(MAX_LOG_COUNT).forEach { evicted ->
+                        runCatching { if (evicted.file.exists()) evicted.file.delete() }
+                    }
+                    _logsFlow.value = kept
+                } else {
+                    _logsFlow.value = updated
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to write API log: ${e.message}", e)
             }
@@ -96,71 +139,23 @@ class ApiLogManager(private val context: Context) {
 
     fun reload() {
         scope.launch {
-            val entries = loadAllEntries()
-            _logsFlow.value = entries
+            val allEntries = loadAllEntries()
+            if (allEntries.size > MAX_LOG_COUNT) {
+                val kept = allEntries.take(MAX_LOG_COUNT)
+                allEntries.drop(MAX_LOG_COUNT).forEach { evicted ->
+                    runCatching { if (evicted.file.exists()) evicted.file.delete() }
+                }
+                _logsFlow.value = kept
+            } else {
+                _logsFlow.value = allEntries
+            }
         }
     }
 
-    /**
-     * 輕量載入所有日誌元資料，不解構磁碟大型 JSON 內容
-     */
     private fun loadAllEntries(): List<ApiLogModel> {
-        val files = logDir.listFiles { f -> f.extension == "json" } ?: emptyArray()
+        val files = logDir.listFiles { f -> f.extension == "json" } ?: return emptyList()
         return files.mapNotNull { file ->
-            try {
-                val fileName = file.name
-                val parts = fileName.removeSuffix(".json").split("_")
-
-                var dtMillis = file.lastModified()
-                var displayTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(dtMillis))
-                var category = ApiCategoryType.AUTH
-                var status = 200
-                var durationMs = 0L
-
-                if (parts.size >= 2) {
-                    val dateStr = parts[0]
-                    val timeStr = parts[1]
-                    if (dateStr.length == 8 && timeStr.length >= 6) {
-                        val parsed = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).parse("${dateStr}_${timeStr.take(6)}")
-                        if (parsed != null) {
-                            dtMillis = parsed.time
-                            displayTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(parsed)
-                        }
-                    }
-                }
-
-                if (parts.size >= 3) {
-                    category = ApiCategoryType.fromId(parts[2]) ?: ApiCategoryType.AUTH
-                }
-
-                if (parts.size >= 4) {
-                    status = parts[3].toIntOrNull() ?: 200
-                }
-
-                if (parts.size >= 5) {
-                    durationMs = parts[4].toLongOrNull() ?: 0L
-                }
-
-                // 主標題確定性綁定業務名稱（如「帳號授權」）
-                val title = category.displayName
-
-                ApiLogModel(
-                    id = file.name,
-                    file = file,
-                    title = title,
-                    endpoint = if (category == ApiCategoryType.AUTH) "POST /mid/v1/login" else category.displayName,
-                    method = "POST",
-                    status = status,
-                    durationMs = durationMs,
-                    displayTime = displayTime,
-                    timestamp = dtMillis,
-                    category = category,
-                    isSuccess = status in 200..299
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to parse API log metadata: ${file.name}", e)
-                null
-            }
+            ApiLogFileNameCodec.parseMetadata(file)
         }.sortedByDescending { it.timestampMillis }
     }
 
@@ -168,20 +163,21 @@ class ApiLogManager(private val context: Context) {
      * 清空指定分類之日誌（若傳入 null 或 ALL 則清空全部）
      */
     fun clearLogsByCategory(category: ApiCategoryType?) {
+        if (category == null || category == ApiCategoryType.ALL) {
+            clearAllLogs()
+            return
+        }
+
         scope.launch {
             try {
                 val files = logDir.listFiles { f -> f.extension == "json" } ?: emptyArray()
                 for (file in files) {
-                    if (category == null || category == ApiCategoryType.ALL) {
+                    val categoryId = ApiLogFileNameCodec.extractCategoryId(file.name)
+                    if (categoryId != null && categoryId.equals(category.id, ignoreCase = true)) {
                         file.delete()
-                    } else {
-                        val parts = file.name.split("_")
-                        if (parts.size >= 3 && parts[2].equals(category.id, ignoreCase = true)) {
-                            file.delete()
-                        }
                     }
                 }
-                reload()
+                _logsFlow.value = _logsFlow.value.filterNot { it.category == category }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to clear logs for category $category: ${e.message}", e)
             }
@@ -197,7 +193,7 @@ class ApiLogManager(private val context: Context) {
                 if (file.exists()) {
                     file.delete()
                 }
-                reload()
+                _logsFlow.value = _logsFlow.value.filterNot { it.id == file.name }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to delete log file: ${file.name}", e)
             }
@@ -211,7 +207,7 @@ class ApiLogManager(private val context: Context) {
         scope.launch {
             try {
                 logDir.listFiles()?.forEach { it.delete() }
-                reload()
+                _logsFlow.value = emptyList()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to clear all API logs: ${e.message}", e)
             }

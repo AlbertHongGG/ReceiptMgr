@@ -174,6 +174,22 @@ class InvoiceLocalDataSourceImpl(
             list
         }
 
+    override suspend fun hasInvoiceDetail(invNum: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val db = dbHelper.readableDatabase
+            val cursor = db.query(
+                InvoiceDatabaseHelper.TABLE_INVOICES,
+                arrayOf(InvoiceDatabaseHelper.COL_INV_NUM),
+                "${InvoiceDatabaseHelper.COL_INV_NUM} = ? AND ${InvoiceDatabaseHelper.COL_HAS_DETAIL} = 1",
+                arrayOf(invNum),
+                null,
+                null,
+                null,
+                "1"
+            )
+            cursor.use { it.moveToFirst() }
+        }
+
     override suspend fun getInvoiceDetail(invNum: String): InvoiceDetail? =
         withContext(Dispatchers.IO) {
             val db = dbHelper.readableDatabase

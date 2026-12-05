@@ -139,6 +139,10 @@ class InvoicePersistenceAndSyncTest {
             return if (hasDetailMap[invNum] == true) detailsMap[invNum] else null
         }
 
+        override suspend fun hasInvoiceDetail(invNum: String): Boolean {
+            return hasDetailMap[invNum] == true
+        }
+
         override suspend fun saveInvoiceDetail(detail: InvoiceDetail) {
             detailsMap[detail.invNum] = detail
             hasDetailMap[detail.invNum] = true

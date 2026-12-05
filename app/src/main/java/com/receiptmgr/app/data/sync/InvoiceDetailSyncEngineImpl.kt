@@ -34,7 +34,8 @@ class InvoiceDetailSyncEngineImpl(
     private val upiApiClient: UpiInvoiceApiClient,
     private val sessionDataSource: SessionDataSource,
     private val localDataSource: InvoiceLocalDataSource,
-    private val externalScope: CoroutineScope? = null
+    private val externalScope: CoroutineScope? = null,
+    private val initialDelayMs: Long = DEFAULT_INITIAL_SYNC_DELAY_MS
 ) : InvoiceDetailSyncEngine {
 
     private var masterJob = SupervisorJob()
@@ -45,6 +46,7 @@ class InvoiceDetailSyncEngineImpl(
     override val syncStatus: StateFlow<SyncEngineStatus> = _syncStatus.asStateFlow()
 
     companion object {
+        private const val DEFAULT_INITIAL_SYNC_DELAY_MS = 1500L
         private const val THROTTLE_DELAY_MS = 400L
         private const val MAX_CONSECUTIVE_FAILURES = 3
     }
@@ -62,8 +64,18 @@ class InvoiceDetailSyncEngineImpl(
 
         engineScope.launch {
             try {
+                // 禮讓剛進入頁面與初始滑動的黃金時段，避免背景 I/O 搶佔主執行緒資源
+                if (initialDelayMs > 0L) {
+                    delay(initialDelayMs)
+                }
+
                 val pendingList = localDataSource.getPendingDetailInvoices(period)
                 if (pendingList.isEmpty()) {
+                    return@launch
+                }
+
+                val session = sessionDataSource.getSession()
+                if (session == null || session.ssMe.isBlank()) {
                     return@launch
                 }
 
@@ -80,17 +92,11 @@ class InvoiceDetailSyncEngineImpl(
                 for ((invNum, invDate) in pendingList) {
                     if (!isActive) break
 
-                    // 若已被使用者在前端以 P0 點擊預先存檔，直接跳過
-                    if (localDataSource.getInvoiceDetail(invNum) != null) {
+                    // 若已被使用者在前端以 P0 點擊預先存檔，直接跳過（輕量索引查詢，不載入明細列）
+                    if (localDataSource.hasInvoiceDetail(invNum)) {
                         processed++
                         _syncStatus.value = SyncEngineStatus.Syncing(period, total, processed)
                         continue
-                    }
-
-                    val session = sessionDataSource.getSession()
-                    if (session == null || session.ssMe.isBlank()) {
-                        // 會話無效或已登出，中止背景作業
-                        break
                     }
 
                     val queryInvDate = invDate.trim().replace("-", "/")
@@ -101,21 +107,25 @@ class InvoiceDetailSyncEngineImpl(
                     )
 
                     val result = upiApiClient.queryDetails(reqDto, session)
+                    var sessionInvalid = false
                     result.fold(
                         onSuccess = { detail ->
                             consecutiveFailures = 0
                             localDataSource.saveInvoiceDetail(detail)
                         },
-                        onFailure = {
-                            consecutiveFailures++
+                        onFailure = { error ->
+                            if (error is UpiProtocolException.SessionUnavailable) {
+                                sessionInvalid = true
+                            } else {
+                                consecutiveFailures++
+                            }
                         }
                     )
 
                     processed++
                     _syncStatus.value = SyncEngineStatus.Syncing(period, total, processed)
 
-                    // 連續故障熔斷保護
-                    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    if (sessionInvalid || consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                         break
                     }
 

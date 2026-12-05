@@ -7,6 +7,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.receiptmgr.app.domain.model.auth.SessionCredentials
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -23,6 +25,12 @@ class EncryptedSessionDataSource(private val context: Context) : SessionDataSour
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+
+    private val cacheMutex = Mutex()
+    @Volatile
+    private var isCacheInitialized = false
+    @Volatile
+    private var cachedSession: SessionCredentials? = null
 
     private val securePrefs: SharedPreferences by lazy {
         try {
@@ -44,29 +52,50 @@ class EncryptedSessionDataSource(private val context: Context) : SessionDataSour
     }
 
     override suspend fun saveSession(session: SessionCredentials): Unit = withContext(Dispatchers.IO) {
-        try {
-            val serialized = json.encodeToString(session)
-            securePrefs.edit().putString(KEY_SESSION_DATA, serialized).commit()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to persist session: ${e.message}", e)
+        cacheMutex.withLock {
+            try {
+                val serialized = json.encodeToString(session)
+                securePrefs.edit().putString(KEY_SESSION_DATA, serialized).commit()
+                cachedSession = session
+                isCacheInitialized = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to persist session: ${e.message}", e)
+            }
         }
     }
 
-    override suspend fun getSession(): SessionCredentials? = withContext(Dispatchers.IO) {
-        try {
-            val serialized = securePrefs.getString(KEY_SESSION_DATA, null) ?: return@withContext null
-            json.decodeFromString<SessionCredentials>(serialized)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to read session: ${e.message}", e)
-            null
+    override suspend fun getSession(): SessionCredentials? {
+        if (isCacheInitialized) {
+            return cachedSession
+        }
+        return withContext(Dispatchers.IO) {
+            cacheMutex.withLock {
+                if (isCacheInitialized) {
+                    return@withLock cachedSession
+                }
+                val loaded = try {
+                    val serialized = securePrefs.getString(KEY_SESSION_DATA, null)
+                    serialized?.let { json.decodeFromString<SessionCredentials>(it) }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to read session: ${e.message}", e)
+                    null
+                }
+                cachedSession = loaded
+                isCacheInitialized = true
+                loaded
+            }
         }
     }
 
     override suspend fun clearSession(): Unit = withContext(Dispatchers.IO) {
-        try {
-            securePrefs.edit().remove(KEY_SESSION_DATA).commit()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to clear session: ${e.message}", e)
+        cacheMutex.withLock {
+            try {
+                securePrefs.edit().remove(KEY_SESSION_DATA).commit()
+                cachedSession = null
+                isCacheInitialized = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to clear session: ${e.message}", e)
+            }
         }
     }
 }

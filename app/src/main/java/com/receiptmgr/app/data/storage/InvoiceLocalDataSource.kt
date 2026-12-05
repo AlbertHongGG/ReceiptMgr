@@ -21,6 +21,8 @@ interface InvoiceLocalDataSource {
 
     suspend fun getInvoiceDetail(invNum: String): InvoiceDetail?
 
+    suspend fun hasInvoiceDetail(invNum: String): Boolean
+
     suspend fun saveInvoiceDetail(detail: InvoiceDetail)
 
     suspend fun getPeriodSummary(period: BillingPeriod): PeriodInvoiceSummary?

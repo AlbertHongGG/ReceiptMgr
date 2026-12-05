@@ -61,6 +61,7 @@ class InvoiceExportServiceTest {
         override suspend fun upsertInvoices(period: BillingPeriod, invoices: List<InvoiceHeader>) {}
         override suspend fun getPendingDetailInvoices(period: BillingPeriod): List<Pair<String, String>> = emptyList()
         override suspend fun getInvoiceDetail(invNum: String): InvoiceDetail? = details[invNum]
+        override suspend fun hasInvoiceDetail(invNum: String): Boolean = details.containsKey(invNum)
         override suspend fun saveInvoiceDetail(detail: InvoiceDetail) {
             details[detail.invNum] = detail
         }
