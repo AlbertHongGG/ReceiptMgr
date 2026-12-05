@@ -21,7 +21,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DATABASE_NAME = "receipt_mgr_invoices.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
 
         // 資料表: invoices
         const val TABLE_INVOICES = "invoices"
@@ -61,6 +61,23 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
         const val COL_EXPORT_INV_NUM = "inv_num"
         const val COL_EXPORT_TARGET = "target"
         const val COL_EXPORT_EXPORTED_AT = "exported_at"
+
+        // 資料表: winning_numbers
+        const val TABLE_WINNING_NUMBERS = "winning_numbers"
+        const val COL_WIN_PERIOD_CODE = "period_code"
+        const val COL_WIN_START_TS = "start_ts"
+        const val COL_WIN_END_TS = "end_ts"
+        const val COL_WIN_SPECIAL_PRIZE = "special_prize"
+        const val COL_WIN_GRAND_PRIZE = "grand_prize"
+        const val COL_WIN_FIRST_PRIZES_JSON = "first_prizes_json"
+        const val COL_WIN_RMTS_JSON = "rmts_json"
+        const val COL_WIN_FETCHED_AT = "fetched_at"
+
+        // 資料表: winning_number_fetch_logs
+        const val TABLE_WINNING_NUMBER_FETCH_LOGS = "winning_number_fetch_logs"
+        const val COL_FETCH_LOG_PERIOD_CODE = "period_code"
+        const val COL_FETCH_LOG_LAST_ATTEMPT_AT = "last_attempt_at"
+        const val COL_FETCH_LOG_STATUS = "last_status"
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -122,6 +139,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
 
         createExportRecordsTable(db)
+        createWinningNumberTables(db)
     }
 
     private fun createExportRecordsTable(db: SQLiteDatabase) {
@@ -139,9 +157,39 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_export_records_target ON $TABLE_INVOICE_EXPORT_RECORDS($COL_EXPORT_TARGET);")
     }
 
+    private fun createWinningNumberTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_WINNING_NUMBERS (
+                $COL_WIN_PERIOD_CODE TEXT PRIMARY KEY,
+                $COL_WIN_START_TS INTEGER NOT NULL,
+                $COL_WIN_END_TS INTEGER NOT NULL,
+                $COL_WIN_SPECIAL_PRIZE TEXT NOT NULL,
+                $COL_WIN_GRAND_PRIZE TEXT NOT NULL,
+                $COL_WIN_FIRST_PRIZES_JSON TEXT NOT NULL,
+                $COL_WIN_RMTS_JSON TEXT NOT NULL,
+                $COL_WIN_FETCHED_AT INTEGER NOT NULL
+            );
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_WINNING_NUMBER_FETCH_LOGS (
+                $COL_FETCH_LOG_PERIOD_CODE TEXT PRIMARY KEY,
+                $COL_FETCH_LOG_LAST_ATTEMPT_AT INTEGER NOT NULL,
+                $COL_FETCH_LOG_STATUS TEXT NOT NULL
+            );
+            """.trimIndent()
+        )
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             createExportRecordsTable(db)
+        }
+        if (oldVersion < 3) {
+            createWinningNumberTables(db)
         }
     }
 }

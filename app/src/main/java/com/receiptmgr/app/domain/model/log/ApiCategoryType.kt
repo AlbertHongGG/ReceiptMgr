@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -45,6 +46,13 @@ enum class ApiCategoryType(
         icon = Icons.Default.Description,
         emptyTitle = "尚無發票明細日誌",
         emptyDescription = "尚未查詢單張發票消費品項明細"
+    ),
+    WINNING_NUMBERS(
+        id = "winning_numbers",
+        displayName = "中獎號碼",
+        icon = Icons.Outlined.ConfirmationNumber,
+        emptyTitle = "尚無中獎號碼日誌",
+        emptyDescription = "尚未向財政部查詢統一發票開獎號碼"
     );
 
     companion object {
@@ -55,6 +63,8 @@ enum class ApiCategoryType(
 
         fun fromEndpoint(endpoint: String): ApiCategoryType {
             return when {
+                endpoint.contains("listwin", ignoreCase = true) -> WINNING_NUMBERS
+
                 endpoint.contains("login", ignoreCase = true) ||
                     endpoint.contains("auth", ignoreCase = true) ||
                     endpoint.contains("uia", ignoreCase = true) -> AUTH

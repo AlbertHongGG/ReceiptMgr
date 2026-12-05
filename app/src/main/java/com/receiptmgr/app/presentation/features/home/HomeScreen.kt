@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -150,6 +151,21 @@ fun HomeScreen(
                             navigator.push(AppRoute.InvoiceList)
                         } else {
                             NotificationController.showWarning("請先登入以啟用發票查詢")
+                            navigator.push(AppRoute.Login)
+                        }
+                    }
+                )
+                SettingsDivider()
+                SettingsTile(
+                    icon = Icons.Outlined.ConfirmationNumber,
+                    iconColor = AppColors.primary,
+                    title = "中獎號碼",
+                    subtitle = "查詢各期開獎號碼、自動對獎與領獎排程",
+                    onTap = {
+                        if (sessionState is SessionState.Authenticated) {
+                            navigator.push(AppRoute.WinningNumbers)
+                        } else {
+                            NotificationController.showWarning("請先登入以查詢中獎號碼")
                             navigator.push(AppRoute.Login)
                         }
                     }

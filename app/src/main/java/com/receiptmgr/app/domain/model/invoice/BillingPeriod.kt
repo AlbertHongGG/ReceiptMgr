@@ -37,10 +37,33 @@ data class BillingPeriod(
     val rocYear: Int get() = year - 1911
 
     /**
-     * 官方期別代碼（例如民國 115 年 5-6 月為 "11506"）
+     * 官方民國期別代碼（例如民國 115 年 5-6 月為 "11506"）
      */
     val rocPeriodCode: String
         get() = String.format(Locale.US, "%d%02d", rocYear, endMonth)
+
+    /**
+     * 西元期別代碼（例如 2026 年 7-8 月為 "202608"，供 UIA /mid/v1/listwin 使用）
+     */
+    val gregorianPeriodCode: String
+        get() = String.format(Locale.US, "%04d%02d", year, endMonth)
+
+    /**
+     * 該期統一發票開獎日期（結束月份之次月 25 日，如 7-8 月期為 9 月 25 日、11-12 月期為次年 1 月 25 日）
+     */
+    val drawDateLocalDate: LocalDate
+        get() = if (endMonth == 12) {
+            LocalDate.of(year + 1, 1, 25)
+        } else {
+            LocalDate.of(year, endMonth + 1, 25)
+        }
+
+    /**
+     * 判斷該期是否已到達或超過開獎日
+     */
+    fun isDrawn(referenceDate: LocalDate = LocalDate.now(TAIPEI_ZONE)): Boolean {
+        return !referenceDate.isBefore(drawDateLocalDate)
+    }
 
     /**
      * 該期起始日期物件 (起始月 1 號)
@@ -129,6 +152,8 @@ data class BillingPeriod(
     }
 
     companion object {
+        val TAIPEI_ZONE: ZoneId = ZoneId.of("Asia/Taipei")
+
         /**
          * 依指定本地日期自動歸納至所屬雙月期別
          */
@@ -136,6 +161,18 @@ data class BillingPeriod(
             val month = date.monthValue
             val endMonth = if (month % 2 == 0) month else month + 1
             return BillingPeriod(year = date.year, endMonth = endMonth)
+        }
+
+        /**
+         * 取得最新已開獎之雙月期別（若參考日當期已開獎則為當期，否則回溯上一期；
+         * 若上一期亦未滿次月 25 日，例如單數月 1~24 日時，則再回溯至上上期）
+         */
+        fun latestDrawn(referenceDate: LocalDate = LocalDate.now(TAIPEI_ZONE)): BillingPeriod {
+            var candidate = fromLocalDate(referenceDate)
+            while (!candidate.isDrawn(referenceDate)) {
+                candidate = candidate.previous()
+            }
+            return candidate
         }
 
         /**
@@ -162,6 +199,17 @@ data class BillingPeriod(
             val rocYearPart = trimmed.substring(0, trimmed.length - 2).toInt()
             val endMonthPart = trimmed.substring(trimmed.length - 2).toInt()
             return BillingPeriod(year = rocYearPart + 1911, endMonth = endMonthPart)
+        }
+
+        /**
+         * 自西元期別代碼（如 "202608"）解析
+         */
+        fun fromGregorianPeriodCode(code: String): BillingPeriod {
+            val trimmed = code.trim()
+            require(trimmed.length == 6) { "無效的西元期別代碼長度: $code" }
+            val yearPart = trimmed.substring(0, 4).toInt()
+            val endMonthPart = trimmed.substring(4, 6).toInt()
+            return BillingPeriod(year = yearPart, endMonth = endMonthPart)
         }
     }
 }

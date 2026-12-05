@@ -34,6 +34,8 @@ import com.receiptmgr.app.presentation.features.invoice.list.InvoiceListScreen
 import com.receiptmgr.app.presentation.features.invoice.list.InvoiceListViewModel
 import com.receiptmgr.app.presentation.features.login.LoginScreen
 import com.receiptmgr.app.presentation.features.login.LoginViewModel
+import com.receiptmgr.app.presentation.features.lottery.WinningNumbersScreen
+import com.receiptmgr.app.presentation.features.lottery.WinningNumbersViewModel
 import com.receiptmgr.app.presentation.features.log.ApiLogDetailScreen
 import com.receiptmgr.app.presentation.features.log.ApiLogViewerScreen
 import com.receiptmgr.app.presentation.features.log.SystemNotificationLogScreen
@@ -111,6 +113,12 @@ class MainActivity : ComponentActivity() {
                                         exportRecordRepository = appContainer.exportRecordRepository
                                     )
                                 }
+                                val winningNumbersViewModel = remember {
+                                    WinningNumbersViewModel(
+                                        winningNumberRepository = appContainer.winningNumberRepository,
+                                        invoiceLocalDataSource = appContainer.invoiceLocalDataSource
+                                    )
+                                }
 
                                 CupertinoSwipeBackContainer(
                                     backStack = navState.backStack,
@@ -150,6 +158,9 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             }
                                             InvoiceDetailScreen(viewModel = invoiceDetailViewModel)
+                                        }
+                                        is AppRoute.WinningNumbers -> {
+                                            WinningNumbersScreen(viewModel = winningNumbersViewModel)
                                         }
                                     }
                                 }

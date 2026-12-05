@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Share
@@ -56,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
 import com.receiptmgr.app.presentation.components.NavigationBarsSafeSpacer
+import com.receiptmgr.app.presentation.components.PeriodNavigationStrip
 import com.receiptmgr.app.presentation.components.PremiumEmptyState
 import com.receiptmgr.app.presentation.navigation.contract.LocalCupertinoNavigator
 import com.receiptmgr.app.presentation.navigation.model.AppRoute
@@ -133,11 +133,12 @@ fun InvoiceListScreen(
             // 區域 1: 輕量沉浸期別選取帶
             PeriodNavigationStrip(
                 title = uiState.periodTitle,
-                dateRange = uiState.periodDateRange,
+                subtitle = uiState.periodDateRange,
                 canGoNext = uiState.canGoNext,
-                tokens = tokens,
                 onPrevious = onPreviousPeriod,
                 onNext = onNextPeriod,
+                textPrimary = tokens.textPrimary,
+                textSecondary = tokens.textSecondary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
@@ -460,70 +461,6 @@ private fun SkeletonPulseBlock(
             .clip(shape)
             .background(color)
     )
-}
-
-@Composable
-private fun PeriodNavigationStrip(
-    title: String,
-    dateRange: String,
-    canGoNext: Boolean,
-    tokens: InvoiceListTokens,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        IconButton(
-            onClick = onPrevious,
-            modifier = Modifier.size(44.dp)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                contentDescription = "上一期別",
-                modifier = Modifier.size(24.dp),
-                tint = tokens.textSecondary
-            )
-        }
-
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = dateRange,
-                fontSize = 12.sp,
-                color = tokens.textSecondary
-            )
-        }
-
-        IconButton(
-            onClick = onNext,
-            enabled = canGoNext,
-            modifier = Modifier
-                .size(44.dp)
-                .alpha(if (canGoNext) 1f else 0.25f)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "下一期別",
-                modifier = Modifier.size(24.dp),
-                tint = tokens.textSecondary
-            )
-        }
-    }
 }
 
 @Composable

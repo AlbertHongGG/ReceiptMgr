@@ -10,6 +10,8 @@ import com.receiptmgr.app.data.device.DeviceEnvironmentProvider
 import com.receiptmgr.app.data.export.AndroidEquityTrackerTransport
 import com.receiptmgr.app.data.export.DefaultInvoiceExportService
 import com.receiptmgr.app.data.network.UiaAuthApiClient
+import com.receiptmgr.app.data.network.UiaHttpExecutor
+import com.receiptmgr.app.data.network.UiaWinningNumberApiClient
 import com.receiptmgr.app.data.network.UpiInvoiceApiClient
 import com.receiptmgr.app.data.notification.AndroidSystemNotifier
 import com.receiptmgr.app.data.repository.AuthRepositoryImpl
@@ -17,6 +19,7 @@ import com.receiptmgr.app.data.repository.AutoSyncRepositoryImpl
 import com.receiptmgr.app.data.repository.ExportRecordRepositoryImpl
 import com.receiptmgr.app.data.repository.InvoiceRepositoryImpl
 import com.receiptmgr.app.data.repository.SettingsRepositoryImpl
+import com.receiptmgr.app.data.repository.WinningNumberRepositoryImpl
 import com.receiptmgr.app.data.storage.ApiLogManager
 import com.receiptmgr.app.data.storage.AutoSyncDataStore
 import com.receiptmgr.app.data.storage.EncryptedSessionDataSource
@@ -26,6 +29,8 @@ import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSourceImpl
 import com.receiptmgr.app.data.storage.NotificationLogManager
 import com.receiptmgr.app.data.storage.SettingsDataStore
+import com.receiptmgr.app.data.storage.WinningNumberLocalDataSource
+import com.receiptmgr.app.data.storage.WinningNumberLocalDataSourceImpl
 import com.receiptmgr.app.data.storage.db.InvoiceDatabaseHelper
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngineImpl
@@ -35,6 +40,7 @@ import com.receiptmgr.app.domain.repository.AutoSyncRepository
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
 import com.receiptmgr.app.domain.repository.SettingsRepository
+import com.receiptmgr.app.domain.repository.WinningNumberRepository
 import com.receiptmgr.app.domain.service.AutoSyncScheduler
 import com.receiptmgr.app.domain.service.DailyInvoiceAutoSyncOrchestrator
 import com.receiptmgr.app.domain.service.InvoiceBackupService
@@ -61,8 +67,12 @@ interface AppContainer {
     val deviceEnvironmentProvider: DeviceEnvironmentProvider
     val batteryOptimizationHelper: BatteryOptimizationHelper
     val uiaPacketCodec: UiaPacketCodec
+    val uiaHttpExecutor: UiaHttpExecutor
     val uiaAuthApiClient: UiaAuthApiClient
+    val uiaWinningNumberApiClient: UiaWinningNumberApiClient
+    val winningNumberLocalDataSource: WinningNumberLocalDataSource
     val authRepository: AuthRepository
+    val winningNumberRepository: WinningNumberRepository
     val settingsRepository: SettingsRepository
     val upiJwtPacketCodec: UpiJwtPacketCodec
     val upiInvoiceApiClient: UpiInvoiceApiClient
@@ -132,11 +142,27 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         UiaPacketCodec(cipher = UiaGcmCipher())
     }
 
+    override val uiaHttpExecutor: UiaHttpExecutor by lazy {
+        UiaHttpExecutor()
+    }
+
     override val uiaAuthApiClient: UiaAuthApiClient by lazy {
         UiaAuthApiClient(
             apiLogManager = apiLogManager,
-            packetCodec = uiaPacketCodec
+            packetCodec = uiaPacketCodec,
+            httpExecutor = uiaHttpExecutor
         )
+    }
+
+    override val uiaWinningNumberApiClient: UiaWinningNumberApiClient by lazy {
+        UiaWinningNumberApiClient(
+            apiLogManager = apiLogManager,
+            httpExecutor = uiaHttpExecutor
+        )
+    }
+
+    override val winningNumberLocalDataSource: WinningNumberLocalDataSource by lazy {
+        WinningNumberLocalDataSourceImpl(invoiceDatabaseHelper)
     }
 
     override val barcodeEncoder: BarcodeEncoder by lazy {
@@ -163,6 +189,14 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             apiClient = uiaAuthApiClient,
             sessionDataSource = encryptedSessionDataSource,
             widgetRefresher = carrierWidgetRefresher
+        )
+    }
+
+    override val winningNumberRepository: WinningNumberRepository by lazy {
+        WinningNumberRepositoryImpl(
+            apiClient = uiaWinningNumberApiClient,
+            localDataSource = winningNumberLocalDataSource,
+            authRepository = authRepository
         )
     }
 

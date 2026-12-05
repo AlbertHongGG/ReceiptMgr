@@ -34,4 +34,8 @@ sealed interface AppRoute {
     data class InvoiceDetail(val invNum: String, val invDate: String) : AppRoute {
         override val key: String = "route_invoice_detail_${invNum}_$invDate"
     }
+
+    data object WinningNumbers : AppRoute {
+        override val key: String = "route_winning_numbers"
+    }
 }
