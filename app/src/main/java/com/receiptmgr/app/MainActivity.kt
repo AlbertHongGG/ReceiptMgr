@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                                 val winningNumbersViewModel = remember {
                                     WinningNumbersViewModel(
                                         winningNumberRepository = appContainer.winningNumberRepository,
-                                        invoiceLocalDataSource = appContainer.invoiceLocalDataSource
+                                        authRepository = appContainer.authRepository
                                     )
                                 }
 

@@ -32,33 +32,6 @@ data class RemitScheduleUiModel(
 )
 
 @Immutable
-data class MatchedInvoiceUiModel(
-    val invNum: String,
-    val formattedInvNum: String,
-    val invDate: String,
-    val sellerName: String,
-    val prizeName: String,
-    val bonusText: String,
-    val matchedRule: String
-)
-
-@Immutable
-sealed interface LocalPrizeCheckUiState {
-    data object NoLocalInvoices : LocalPrizeCheckUiState
-
-    @Immutable
-    data class NoneMatched(val checkedCount: Int) : LocalPrizeCheckUiState
-
-    @Immutable
-    data class Matched(
-        val checkedCount: Int,
-        val matchedCount: Int,
-        val totalBonusText: String,
-        val items: ImmutableList<MatchedInvoiceUiModel>
-    ) : LocalPrizeCheckUiState
-}
-
-@Immutable
 data class WinningNumbersDetailUiModel(
     val period: BillingPeriod,
     val claimDateRangeText: String,
@@ -68,9 +41,7 @@ data class WinningNumbersDetailUiModel(
     val grandPrize: String,
     val firstPrizes: ImmutableList<FirstPrizeNumberUiModel>,
     val secondaryPrizeRules: ImmutableList<SecondaryPrizeRuleUiModel>,
-    val remitSchedules: ImmutableList<RemitScheduleUiModel>,
-    val localPrizeCheck: LocalPrizeCheckUiState,
-    val sourceHintText: String
+    val remitSchedules: ImmutableList<RemitScheduleUiModel>
 )
 
 @Immutable
@@ -98,6 +69,5 @@ data class WinningNumbersUiState(
     val periodTitle: String = currentPeriod.displayTitle,
     val periodSubtitle: String = "${currentPeriod.apiStartDate} ~ ${currentPeriod.queryEndDate}",
     val canGoNext: Boolean = currentPeriod < BillingPeriod.current(),
-    val isRefreshing: Boolean = false,
     val contentState: WinningNumbersContentState = WinningNumbersContentState.Loading
 )

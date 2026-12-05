@@ -2,10 +2,10 @@ package com.receiptmgr.app.presentation.features.lottery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
-import com.receiptmgr.app.domain.lottery.InvoicePrizeMatcher
+import com.receiptmgr.app.domain.model.auth.SessionState
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchOutcome
+import com.receiptmgr.app.domain.repository.AuthRepository
 import com.receiptmgr.app.domain.repository.WinningNumberRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,12 +24,12 @@ import kotlinx.coroutines.launch
  * 中獎號碼視圖模型 (WinningNumbersViewModel)。
  * 職責：
  * 1. 管理單一雙月期別狀態機（預設落於最新已開獎期別，切換即取消前序任務）。
- * 2. 取得開獎號碼後，並行讀取本地已同步發票並執行一般獎對獎運算。
+ * 2. 響應式訂閱 AuthRepository.sessionState：當憑證重新登入恢復有效時自動重載當前期別。
  * 3. 在 Dispatchers.Default 映射為不可變 [WinningNumbersUiState]。
  */
 class WinningNumbersViewModel(
     private val winningNumberRepository: WinningNumberRepository,
-    private val invoiceLocalDataSource: InvoiceLocalDataSource,
+    private val authRepository: AuthRepository,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val externalScope: CoroutineScope? = null,
     private val currentPeriodProvider: () -> BillingPeriod = { BillingPeriod.current(BillingPeriod.TAIPEI_ZONE) },
@@ -40,23 +41,18 @@ class WinningNumbersViewModel(
 
     private sealed interface LoadState {
         data object Loading : LoadState
-        data class Loaded(
-            val outcome: WinningNumberFetchOutcome,
-            val localInvoices: List<com.receiptmgr.app.domain.model.invoice.InvoiceHeader>
-        ) : LoadState
+        data class Loaded(val outcome: WinningNumberFetchOutcome) : LoadState
         data class Failed(val message: String) : LoadState
     }
 
     private val currentPeriod = MutableStateFlow(initialPeriod)
-    private val isRefreshing = MutableStateFlow(false)
     private val loadState = MutableStateFlow<LoadState>(LoadState.Loading)
     private var loadJob: Job? = null
 
     val uiState: StateFlow<WinningNumbersUiState> = combine(
         currentPeriod,
-        isRefreshing,
         loadState
-    ) { period, refreshing, state ->
+    ) { period, state ->
         val contentState = when (state) {
             is LoadState.Loading -> WinningNumbersContentState.Loading
             is LoadState.Failed -> WinningNumbersContentState.Error(state.message)
@@ -69,17 +65,8 @@ class WinningNumbersViewModel(
                 is WinningNumberFetchOutcome.NoDataYet -> WinningNumbersContentState.NoDataYet
                 is WinningNumberFetchOutcome.SessionExpired -> WinningNumbersContentState.SessionExpired(outcome.message)
                 is WinningNumberFetchOutcome.Available -> {
-                    val matchResults = InvoicePrizeMatcher.matchAll(
-                        invoices = state.localInvoices,
-                        sheet = outcome.sheet
-                    )
                     WinningNumbersContentState.Content(
-                        detail = WinningNumbersUiMapper.map(
-                            sheet = outcome.sheet,
-                            fromCache = outcome.fromCache,
-                            checkedInvoiceCount = state.localInvoices.size,
-                            matchResults = matchResults
-                        )
+                        detail = WinningNumbersUiMapper.map(sheet = outcome.sheet)
                     )
                 }
             }
@@ -90,7 +77,6 @@ class WinningNumbersViewModel(
             periodTitle = period.displayTitle,
             periodSubtitle = "${period.apiStartDate} ~ ${period.queryEndDate}",
             canGoNext = period < currentPeriodProvider(),
-            isRefreshing = refreshing,
             contentState = contentState
         )
     }
@@ -106,54 +92,50 @@ class WinningNumbersViewModel(
         )
 
     init {
-        loadPeriod(initialPeriod, forceRefresh = false)
+        loadPeriod(initialPeriod)
+        observeAuthRecovery()
+    }
+
+    private fun observeAuthRecovery() {
+        var lastWasAuthenticated = authRepository.sessionState.value is SessionState.Authenticated
+        scope.launch {
+            authRepository.sessionState
+                .drop(1)
+                .collect { session ->
+                    val isAuthenticated = session is SessionState.Authenticated
+                    val currentOutcome = (loadState.value as? LoadState.Loaded)?.outcome
+                    if (isAuthenticated && (!lastWasAuthenticated || currentOutcome is WinningNumberFetchOutcome.SessionExpired)) {
+                        loadPeriod(currentPeriod.value)
+                    }
+                    lastWasAuthenticated = isAuthenticated
+                }
+        }
     }
 
     fun selectPreviousPeriod() {
-        loadPeriod(currentPeriod.value.previous(), forceRefresh = false)
+        loadPeriod(currentPeriod.value.previous())
     }
 
     fun selectNextPeriod() {
         val next = currentPeriod.value.next()
         if (next <= currentPeriodProvider()) {
-            loadPeriod(next, forceRefresh = false)
+            loadPeriod(next)
         }
     }
 
-    fun refreshCurrentPeriod() {
-        loadPeriod(currentPeriod.value, forceRefresh = true)
-    }
-
-    fun loadPeriod(period: BillingPeriod, forceRefresh: Boolean = false) {
+    fun loadPeriod(period: BillingPeriod) {
         loadJob?.cancel()
         currentPeriod.value = period
-        if (forceRefresh && loadState.value is LoadState.Loaded) {
-            isRefreshing.value = true
-        } else {
-            isRefreshing.value = false
-            loadState.value = LoadState.Loading
-        }
+        loadState.value = LoadState.Loading
 
         loadJob = scope.launch {
-            val result = winningNumberRepository.getWinningNumbers(period, forceRefresh = forceRefresh)
-            result.fold(
-                onSuccess = { outcome ->
-                    val localInvoices = if (outcome is WinningNumberFetchOutcome.Available) {
-                        runCatching { invoiceLocalDataSource.getInvoicesByPeriod(period) }.getOrDefault(emptyList())
-                    } else {
-                        emptyList()
-                    }
-                    isRefreshing.value = false
-                    loadState.value = LoadState.Loaded(
-                        outcome = outcome,
-                        localInvoices = localInvoices
-                    )
-                },
-                onFailure = { error ->
-                    isRefreshing.value = false
+            winningNumberRepository.getWinningNumbers(period, forceRefresh = false)
+                .onSuccess { outcome ->
+                    loadState.value = LoadState.Loaded(outcome)
+                }
+                .onFailure { error ->
                     loadState.value = LoadState.Failed(error.message ?: "查詢中獎號碼失敗")
                 }
-            )
         }
     }
 }

@@ -1,15 +1,13 @@
 package com.receiptmgr.app.presentation.features.lottery
 
-import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
-import com.receiptmgr.app.domain.model.backup.BackupImportSummary
-import com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry
-import com.receiptmgr.app.domain.model.backup.LocalBackupStats
+import com.receiptmgr.app.domain.model.auth.LoginCommand
+import com.receiptmgr.app.domain.model.auth.SessionCredentials
+import com.receiptmgr.app.domain.model.auth.SessionPayload
+import com.receiptmgr.app.domain.model.auth.SessionState
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
-import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
-import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
-import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchOutcome
 import com.receiptmgr.app.domain.model.lottery.WinningNumberSheet
+import com.receiptmgr.app.domain.repository.AuthRepository
 import com.receiptmgr.app.domain.repository.WinningNumberRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,70 +36,88 @@ class WinningNumbersViewModelTest {
         ): Result<WinningNumberFetchOutcome> = handler(period, forceRefresh)
     }
 
-    private class FakeInvoiceLocalDataSource(
-        private val invoicesByPeriod: Map<BillingPeriod, List<InvoiceHeader>> = emptyMap()
-    ) : InvoiceLocalDataSource {
-        override suspend fun getInvoicesByPeriod(period: BillingPeriod): List<InvoiceHeader> =
-            invoicesByPeriod[period].orEmpty()
-
-        override suspend fun upsertInvoices(period: BillingPeriod, invoices: List<InvoiceHeader>) = Unit
-        override suspend fun getPendingDetailInvoices(period: BillingPeriod): List<Pair<String, String>> = emptyList()
-        override suspend fun getInvoiceDetail(invNum: String): InvoiceDetail? = null
-        override suspend fun hasInvoiceDetail(invNum: String): Boolean = false
-        override suspend fun saveInvoiceDetail(detail: InvoiceDetail) = Unit
-        override suspend fun getPeriodSummary(period: BillingPeriod): PeriodInvoiceSummary? = null
-        override suspend fun hasLocalArchive(period: BillingPeriod): Boolean = false
-        override suspend fun getAllInvoicesForBackup(): List<BackupInvoiceEntry> = emptyList()
-        override suspend fun importBackupEntries(entries: List<BackupInvoiceEntry>): BackupImportSummary =
-            BackupImportSummary(0, 0, 0, 0, 0)
-        override suspend fun getLocalBackupStats(): LocalBackupStats = LocalBackupStats(0, 0)
-        override suspend fun clearAll() = Unit
-    }
-
-    @Test
-    fun `loads winning numbers and automatically matches local invoices`() = runBlocking {
-        val period = BillingPeriod(2026, 6)
-        val sheet = WinningNumberSheet(
-            periodCode = "202606",
-            startTimestampSeconds = 1785945600L,
-            endTimestampSeconds = 1793894399L,
-            specialPrize = "38548029",
-            grandPrize = "10138845",
-            firstPrizes = listOf("24121106", "28589937", "83663333")
-        )
-        val repo = FakeWinningNumberRepository().apply {
-            handler = { _, _ ->
-                Result.success(WinningNumberFetchOutcome.Available(sheet = sheet, fromCache = true))
-            }
-        }
-        val localInvoices = FakeInvoiceLocalDataSource(
-            mapOf(
-                period to listOf(
-                    InvoiceHeader(invNum = "AA99999106", sellerName = "便利商店", amount = 65, invDate = "2026/05/20"),
-                    InvoiceHeader(invNum = "BB11111111", sellerName = "餐廳", amount = 250, invDate = "2026/05/21")
-                )
+    private class FakeAuthRepository(
+        initialState: SessionState = SessionState.Authenticated(
+            SessionCredentials(
+                account = "0912345678",
+                payload = SessionPayload(sid = "sid_1", token = "tok_1", liat = Long.MAX_VALUE / 2),
+                rawPayloadJson = "{}"
             )
         )
+    ) : AuthRepository {
+        private val _sessionState = MutableStateFlow(initialState)
+        override val sessionState: StateFlow<SessionState> = _sessionState.asStateFlow()
 
+        fun emitState(state: SessionState) {
+            _sessionState.value = state
+        }
+
+        override suspend fun login(command: LoginCommand): Result<SessionCredentials> =
+            Result.failure(UnsupportedOperationException())
+
+        override suspend fun clearSession() {
+            _sessionState.value = SessionState.Unauthenticated
+        }
+
+        override suspend fun <T> withUiaTokenRotation(
+            block: suspend (accessToken: String) -> Result<Pair<T, String?>>
+        ): Result<T> = Result.failure(UnsupportedOperationException())
+    }
+
+    private val sampleSheet = WinningNumberSheet(
+        periodCode = "202606",
+        startTimestampSeconds = 1785945600L,
+        endTimestampSeconds = 1793894399L,
+        specialPrize = "38548029",
+        grandPrize = "10138845",
+        firstPrizes = listOf("24121106", "28589937", "83663333")
+    )
+
+    @Test
+    fun `auto reloads current period when auth session recovers from expired to authenticated`() = runBlocking {
+        val period = BillingPeriod(2026, 6)
+        var callCount = 0
+        val repo = FakeWinningNumberRepository().apply {
+            handler = { _, _ ->
+                callCount++
+                if (callCount == 1) {
+                    Result.success(WinningNumberFetchOutcome.SessionExpired("登入會話已失效 (代碼: -201)"))
+                } else {
+                    Result.success(WinningNumberFetchOutcome.Available(sheet = sampleSheet, fromCache = false))
+                }
+            }
+        }
+        val authRepo = FakeAuthRepository()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val vm = WinningNumbersViewModel(
             winningNumberRepository = repo,
-            invoiceLocalDataSource = localInvoices,
+            authRepository = authRepo,
             defaultDispatcher = Dispatchers.Unconfined,
             externalScope = scope,
             currentPeriodProvider = { BillingPeriod(2026, 8) },
             initialPeriod = period
         )
 
-        delay(50)
-        val state = vm.uiState.value
-        assertTrue(state.contentState is WinningNumbersContentState.Content)
-        val detail = (state.contentState as WinningNumbersContentState.Content).detail
-        assertTrue(detail.localPrizeCheck is LocalPrizeCheckUiState.Matched)
-        val matched = detail.localPrizeCheck as LocalPrizeCheckUiState.Matched
-        assertEquals(2, matched.checkedCount)
-        assertEquals(1, matched.matchedCount)
-        assertEquals("NT$ 200", matched.totalBonusText)
+        delay(40)
+        assertTrue(vm.uiState.value.contentState is WinningNumbersContentState.SessionExpired)
+
+        // 模擬登入成功後 sessionState 重新發出 Authenticated
+        authRepo.emitState(
+            SessionState.Authenticated(
+                SessionCredentials(
+                    account = "0912345678",
+                    payload = SessionPayload(sid = "sid_2", token = "tok_2", liat = Long.MAX_VALUE / 2),
+                    rawPayloadJson = "{}"
+                )
+            )
+        )
+
+        delay(40)
+        assertTrue(vm.uiState.value.contentState is WinningNumbersContentState.Content)
+        val detail = (vm.uiState.value.contentState as WinningNumbersContentState.Content).detail
+        assertEquals("38548029", detail.specialPrize)
+        assertEquals("24121", detail.firstPrizes[0].prefixFive)
+        assertEquals("106", detail.firstPrizes[0].tailThree)
 
         scope.cancel()
     }
@@ -118,14 +137,13 @@ class WinningNumbersViewModelTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val vm = WinningNumbersViewModel(
             winningNumberRepository = repo,
-            invoiceLocalDataSource = FakeInvoiceLocalDataSource(),
+            authRepository = FakeAuthRepository(),
             defaultDispatcher = Dispatchers.Unconfined,
             externalScope = scope,
             currentPeriodProvider = { BillingPeriod(2026, 8) },
             initialPeriod = BillingPeriod(2026, 6)
         )
 
-        // 立即切換至下一期 (202608)，前一次 (202606) 應被取消
         vm.selectNextPeriod()
         delay(50)
 

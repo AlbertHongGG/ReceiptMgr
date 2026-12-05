@@ -97,6 +97,9 @@ class AuthRepositoryImpl(
                 Result.success(value)
             },
             onFailure = { error ->
+                if (error is UiaProtocolException.SessionInvalidated) {
+                    _sessionState.value = SessionState.Expired(currentSession)
+                }
                 Result.failure(error)
             }
         )

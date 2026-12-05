@@ -160,7 +160,7 @@ fun HomeScreen(
                     icon = Icons.Outlined.ConfirmationNumber,
                     iconColor = AppColors.primary,
                     title = "中獎號碼",
-                    subtitle = "查詢各期開獎號碼、自動對獎與領獎排程",
+                    subtitle = "查詢各期開獎號碼與領獎排程",
                     onTap = {
                         if (sessionState is SessionState.Authenticated) {
                             navigator.push(AppRoute.WinningNumbers)

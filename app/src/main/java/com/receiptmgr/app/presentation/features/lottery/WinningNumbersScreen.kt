@@ -26,18 +26,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -51,12 +46,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -65,9 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
 import com.receiptmgr.app.presentation.components.NavigationBarsSafeSpacer
 import com.receiptmgr.app.presentation.components.PeriodNavigationStrip
-import com.receiptmgr.app.presentation.components.PremiumEmptyState
-import com.receiptmgr.app.presentation.navigation.contract.LocalCupertinoNavigator
-import com.receiptmgr.app.presentation.navigation.model.AppRoute
 import com.receiptmgr.app.presentation.notification.NotificationController
 import com.receiptmgr.app.presentation.theme.AppColors
 
@@ -84,11 +78,11 @@ private data class WinningNumbersTokens(
     val successBg: Color,
     val warningBg: Color,
     val skeletonPlaceholderColor: Color,
-    val heroSpotShadow: Color,
-    val heroAmbientShadow: Color,
-    val heroShape: Shape,
+    val cardSpotShadow: Color,
+    val cardAmbientShadow: Color,
     val cardShape: Shape,
     val pillShape: Shape,
+    val numberRowShape: Shape,
     val skeletonShape: Shape
 )
 
@@ -107,11 +101,11 @@ private fun rememberWinningNumbersTokens(isDark: Boolean): WinningNumbersTokens 
             successBg = if (isDark) Color(0x2610B981) else Color(0x1A10B981),
             warningBg = if (isDark) Color(0x26F59E0B) else Color(0x1AF59E0B),
             skeletonPlaceholderColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
-            heroSpotShadow = if (isDark) Color.Black.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.08f),
-            heroAmbientShadow = if (isDark) Color.Black.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.04f),
-            heroShape = RoundedCornerShape(22.dp),
-            cardShape = RoundedCornerShape(16.dp),
+            cardSpotShadow = if (isDark) Color.Black.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.08f),
+            cardAmbientShadow = if (isDark) Color.Black.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.04f),
+            cardShape = RoundedCornerShape(18.dp),
             pillShape = RoundedCornerShape(8.dp),
+            numberRowShape = RoundedCornerShape(10.dp),
             skeletonShape = RoundedCornerShape(4.dp)
         )
     }
@@ -122,10 +116,8 @@ fun WinningNumbersScreen(
     viewModel: WinningNumbersViewModel
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val navigator = LocalCupertinoNavigator.current
     val clipboardManager = LocalClipboardManager.current
-    val isDark = isSystemInDarkTheme()
-    val tokens = rememberWinningNumbersTokens(isDark = isDark)
+    val tokens = rememberWinningNumbersTokens(isDark = isSystemInDarkTheme())
 
     val onCopyNumber = remember(clipboardManager) {
         { label: String, number: String ->
@@ -160,81 +152,51 @@ fun WinningNumbersScreen(
                 }
 
                 is WinningNumbersContentState.NotDrawn -> {
-                    PremiumEmptyState(
-                        title = "本期尚未開獎",
-                        description = contentState.expectedDrawDateText,
+                    WinningNumbersStatePlaceholder(
                         icon = Icons.Outlined.Schedule,
+                        title = "本期尚未開獎",
+                        subtitle = contentState.expectedDrawDateText,
+                        tokens = tokens,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .padding(bottom = 32.dp)
                     )
                 }
 
                 is WinningNumbersContentState.NoDataYet -> {
-                    Column(
+                    WinningNumbersStatePlaceholder(
+                        icon = Icons.Outlined.ConfirmationNumber,
+                        title = "尚無開獎資料",
+                        subtitle = "財政部尚未公告本期號碼或已超過查詢年限",
+                        tokens = tokens,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        PremiumEmptyState(
-                            title = "尚無開獎資料",
-                            description = "財政部尚未公告本期號碼或超過查詢年限",
-                            icon = Icons.Outlined.ConfirmationNumber
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ActionPillButton(
-                            text = "重新查詢",
-                            isDark = isDark,
-                            onClick = { viewModel.refreshCurrentPeriod() }
-                        )
-                    }
+                            .weight(1f)
+                    )
                 }
 
                 is WinningNumbersContentState.SessionExpired -> {
-                    Column(
+                    WinningNumbersStatePlaceholder(
+                        icon = Icons.Outlined.Key,
+                        title = "授權憑證已失效",
+                        subtitle = contentState.message,
+                        tokens = tokens,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        PremiumEmptyState(
-                            title = "授權憑證已失效",
-                            description = contentState.message,
-                            icon = Icons.Outlined.Key
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ActionPillButton(
-                            text = "重新登入",
-                            isDark = isDark,
-                            onClick = { navigator.push(AppRoute.Login) }
-                        )
-                    }
+                            .weight(1f)
+                    )
                 }
 
                 is WinningNumbersContentState.Error -> {
-                    Column(
+                    WinningNumbersStatePlaceholder(
+                        icon = Icons.Outlined.ConfirmationNumber,
+                        title = "無法取得開獎資料",
+                        subtitle = contentState.message,
+                        tokens = tokens,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        PremiumEmptyState(
-                            title = "載入失敗",
-                            description = contentState.message,
-                            icon = Icons.Outlined.ConfirmationNumber
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ActionPillButton(
-                            text = "重試",
-                            isDark = isDark,
-                            onClick = { viewModel.refreshCurrentPeriod() }
-                        )
-                    }
+                            .weight(1f)
+                    )
                 }
 
                 is WinningNumbersContentState.Content -> {
@@ -246,19 +208,16 @@ fun WinningNumbersScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(bottom = 16.dp)
                     ) {
-                        // 1. 領獎期間與狀態 Hero 卡
-                        ClaimStatusHeroCard(
+                        // 1. 精簡單行領獎資訊條（不佔獨立大卡、不換行）
+                        ClaimPeriodInlineStrip(
                             detail = detail,
-                            isRefreshing = uiState.isRefreshing,
                             tokens = tokens,
-                            onRefresh = { viewModel.refreshCurrentPeriod() },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
 
-                        // 2. 開獎號碼主卡片
+                        // 2. 開獎號碼主卡片（頁面核心視覺焦點）
                         SectionTitleRow(
                             title = "開獎號碼",
-                            trailing = "點擊號碼可複製",
                             tokens = tokens
                         )
                         WinningNumbersMainCard(
@@ -268,29 +227,11 @@ fun WinningNumbersScreen(
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // 3. 本期載具發票本地對獎摘要卡
-                        SectionTitleRow(
-                            title = "本期本地發票對獎",
-                            trailing = "僅比對一般獎",
-                            tokens = tokens
-                        )
-                        LocalPrizeCheckCard(
-                            state = detail.localPrizeCheck,
-                            tokens = tokens,
-                            onOpenInvoice = { invNum, invDate ->
-                                navigator.push(AppRoute.InvoiceDetail(invNum = invNum, invDate = invDate))
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-
-                        // 4. 自動匯款排程
+                        // 3. 自動匯款排程
                         if (detail.remitSchedules.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(14.dp))
                             SectionTitleRow(
                                 title = "自動匯款排程",
-                                trailing = null,
                                 tokens = tokens
                             )
                             RemitScheduleCard(
@@ -309,40 +250,66 @@ fun WinningNumbersScreen(
 }
 
 @Composable
-private fun SectionTitleRow(
+private fun WinningNumbersStatePlaceholder(
+    icon: ImageVector,
     title: String,
-    trailing: String?,
-    tokens: WinningNumbersTokens
+    subtitle: String,
+    tokens: WinningNumbersTokens,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    Box(
+        modifier = modifier
+            .padding(horizontal = 32.dp)
+            .padding(bottom = 48.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = tokens.textSecondary
-        )
-        if (!trailing.isNullOrBlank()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .background(tokens.badgeBgColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                    tint = tokens.textSecondary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
             Text(
-                text = trailing,
-                fontSize = 12.sp,
-                color = tokens.textSecondary
+                text = title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
+                textAlign = TextAlign.Center
             )
+
+            if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = tokens.textSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ClaimStatusHeroCard(
+private fun ClaimPeriodInlineStrip(
     detail: WinningNumbersDetailUiModel,
-    isRefreshing: Boolean,
     tokens: WinningNumbersTokens,
-    onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val (badgeBg, badgeTextColor) = when (detail.claimStatusType) {
@@ -351,90 +318,59 @@ private fun ClaimStatusHeroCard(
         ClaimStatusBadgeType.EXPIRED -> tokens.badgeBgColor to tokens.textSecondary
     }
 
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 8.dp,
-                shape = tokens.heroShape,
-                spotColor = tokens.heroSpotShadow,
-                ambientColor = tokens.heroAmbientShadow
-            )
-            .clip(tokens.heroShape)
+            .clip(RoundedCornerShape(12.dp))
             .background(tokens.surfaceColor)
-            .border(width = 1.dp, color = tokens.borderColor, shape = tokens.heroShape)
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .border(width = 1.dp, color = tokens.borderColor, shape = RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "領獎期間",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = tokens.textSecondary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(tokens.pillShape)
-                            .background(badgeBg)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = detail.claimStatusText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeTextColor
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onRefresh,
-                    enabled = !isRefreshing,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = tokens.textSecondary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "重新整理",
-                            modifier = Modifier.size(18.dp),
-                            tint = tokens.textSecondary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
+        Box(
+            modifier = Modifier
+                .clip(tokens.pillShape)
+                .background(badgeBg)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
             Text(
-                text = detail.claimDateRangeText,
-                fontSize = 20.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = detail.sourceHintText,
+                text = detail.claimStatusText,
                 fontSize = 11.sp,
-                color = tokens.textSecondary
+                fontWeight = FontWeight.SemiBold,
+                color = badgeTextColor,
+                maxLines = 1
             )
         }
+
+        Spacer(modifier = Modifier.width(5.dp))
+
+        Text(
+            text = "${detail.claimDateRangeText}",
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
+}
+
+@Composable
+private fun SectionTitleRow(
+    title: String,
+    tokens: WinningNumbersTokens
+) {
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = tokens.textSecondary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
+    )
 }
 
 @Composable
@@ -450,14 +386,13 @@ private fun WinningNumbersMainCard(
             .shadow(
                 elevation = 6.dp,
                 shape = tokens.cardShape,
-                spotColor = tokens.heroSpotShadow,
-                ambientColor = tokens.heroAmbientShadow
+                spotColor = tokens.cardSpotShadow,
+                ambientColor = tokens.cardAmbientShadow
             )
             .clip(tokens.cardShape)
             .background(tokens.surfaceColor)
             .border(width = 1.dp, color = tokens.borderColor, shape = tokens.cardShape)
     ) {
-        // 特別獎
         MajorPrizeRow(
             title = "特別獎",
             bonusText = "NT$ 10,000,000",
@@ -473,7 +408,6 @@ private fun WinningNumbersMainCard(
             color = tokens.dividerColor
         )
 
-        // 特獎
         MajorPrizeRow(
             title = "特獎",
             bonusText = "NT$ 2,000,000",
@@ -525,7 +459,7 @@ private fun WinningNumbersMainCard(
 
             detail.firstPrizes.forEachIndexed { index, item ->
                 if (index > 0) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
                 FirstPrizeNumberRow(
                     item = item,
@@ -591,7 +525,6 @@ private fun MajorPrizeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = number.isNotBlank(), onClick = onCopy)
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Row(
@@ -628,10 +561,15 @@ private fun MajorPrizeRow(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
+        // 僅對數字列啟用點擊複製回饋，與頭獎數字列互動範圍一致
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(tokens.numberRowShape)
+                .clickable(enabled = number.isNotBlank(), onClick = onCopy)
+                .padding(vertical = 6.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -684,7 +622,7 @@ private fun FirstPrizeNumberRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.numberRowShape)
             .clickable(enabled = item.fullNumber.isNotBlank(), onClick = onCopy)
             .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -706,180 +644,6 @@ private fun FirstPrizeNumberRow(
 }
 
 @Composable
-private fun LocalPrizeCheckCard(
-    state: LocalPrizeCheckUiState,
-    tokens: WinningNumbersTokens,
-    onOpenInvoice: (invNum: String, invDate: String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 4.dp,
-                shape = tokens.cardShape,
-                spotColor = tokens.heroSpotShadow,
-                ambientColor = tokens.heroAmbientShadow
-            )
-            .clip(tokens.cardShape)
-            .background(tokens.surfaceColor)
-            .border(width = 1.dp, color = tokens.borderColor, shape = tokens.cardShape)
-            .padding(horizontal = 18.dp, vertical = 16.dp)
-    ) {
-        when (state) {
-            is LocalPrizeCheckUiState.NoLocalInvoices -> {
-                Text(
-                    text = "本地尚無本期發票紀錄",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "可先至「月分發票明細」同步本期發票後自動進行本地對獎",
-                    fontSize = 12.sp,
-                    color = tokens.textSecondary
-                )
-            }
-
-            is LocalPrizeCheckUiState.NoneMatched -> {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(tokens.badgeBgColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Verified,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = tokens.textSecondary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "已比對 ${state.checkedCount} 張本地發票",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = "本期一般獎尚未中獎",
-                            fontSize = 12.sp,
-                            color = tokens.textSecondary
-                        )
-                    }
-                }
-            }
-
-            is LocalPrizeCheckUiState.Matched -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(tokens.successBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Verified,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = AppColors.success
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "恭喜中獎 ${state.matchedCount} 張",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AppColors.success
-                            )
-                            Text(
-                                text = "已比對 ${state.checkedCount} 張本地發票",
-                                fontSize = 11.sp,
-                                color = tokens.textSecondary
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = state.totalBonusText,
-                        fontSize = 16.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = AppColors.success
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(thickness = 1.dp, color = tokens.dividerColor)
-
-                state.items.forEachIndexed { idx, item ->
-                    if (idx > 0) {
-                        HorizontalDivider(thickness = 1.dp, color = tokens.dividerColor)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenInvoice(item.invNum, item.invDate) }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${item.formattedInvNum} • ${item.prizeName}",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "${item.sellerName} (${item.matchedRule})",
-                                fontSize = 12.sp,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = item.bonusText,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.success
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = tokens.textSecondary
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "* 雲端發票專屬獎（500 / 800 / 2,000 / 100 萬元）由財政部後端判定，本區僅比對一般獎號碼。",
-            fontSize = 11.sp,
-            color = tokens.textSecondary
-        )
-    }
-}
-
-@Composable
 private fun RemitScheduleCard(
     schedules: List<RemitScheduleUiModel>,
     tokens: WinningNumbersTokens,
@@ -891,8 +655,8 @@ private fun RemitScheduleCard(
             .shadow(
                 elevation = 4.dp,
                 shape = tokens.cardShape,
-                spotColor = tokens.heroSpotShadow,
-                ambientColor = tokens.heroAmbientShadow
+                spotColor = tokens.cardSpotShadow,
+                ambientColor = tokens.cardAmbientShadow
             )
             .clip(tokens.cardShape)
             .background(tokens.surfaceColor)
@@ -943,29 +707,6 @@ private fun RemitScheduleCard(
 }
 
 @Composable
-private fun ActionPillButton(
-    text: String,
-    isDark: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isDark) Color.White else AppColors.textPrimaryLight)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isDark) Color.Black else Color.White
-        )
-    }
-}
-
-@Composable
 private fun WinningNumbersLoadingBody(
     tokens: WinningNumbersTokens,
     modifier: Modifier = Modifier
@@ -983,24 +724,27 @@ private fun WinningNumbersLoadingBody(
     val alphaProvider = remember { { pulseAlpha } }
 
     Column(modifier = modifier.padding(horizontal = 16.dp)) {
-        // Hero 占位
+        // 單行領獎資訊條占位
         Box(
             modifier = Modifier
-                .padding(vertical = 10.dp)
+                .padding(vertical = 8.dp)
                 .fillMaxWidth()
-                .clip(tokens.heroShape)
+                .clip(RoundedCornerShape(12.dp))
                 .background(tokens.surfaceColor)
-                .border(width = 1.dp, color = tokens.borderColor, shape = tokens.heroShape)
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .border(width = 1.dp, color = tokens.borderColor, shape = RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Column {
-                SkeletonBlock(72.dp, 14.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
-                Spacer(modifier = Modifier.height(10.dp))
-                SkeletonBlock(196.dp, 24.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SkeletonBlock(68.dp, 18.dp, tokens.pillShape, tokens.skeletonPlaceholderColor, alphaProvider)
+                SkeletonBlock(160.dp, 14.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // 號碼主卡片占位
         Box(
@@ -1011,11 +755,23 @@ private fun WinningNumbersLoadingBody(
                 .border(width = 1.dp, color = tokens.borderColor, shape = tokens.cardShape)
                 .padding(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                repeat(4) {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                repeat(3) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SkeletonBlock(84.dp, 14.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
-                        SkeletonBlock(180.dp, 28.dp, tokens.skeletonShape, tokens.skeletonPlaceholderColor, alphaProvider)
+                        SkeletonBlock(
+                            84.dp,
+                            14.dp,
+                            tokens.skeletonShape,
+                            tokens.skeletonPlaceholderColor,
+                            alphaProvider
+                        )
+                        SkeletonBlock(
+                            180.dp,
+                            28.dp,
+                            tokens.skeletonShape,
+                            tokens.skeletonPlaceholderColor,
+                            alphaProvider
+                        )
                     }
                 }
             }

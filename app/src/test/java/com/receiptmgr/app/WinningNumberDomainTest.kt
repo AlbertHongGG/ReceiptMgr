@@ -1,17 +1,13 @@
 package com.receiptmgr.app
 
-import com.receiptmgr.app.domain.lottery.InvoicePrizeMatcher
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
-import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.log.ApiCategoryType
-import com.receiptmgr.app.domain.model.lottery.PrizeType
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchLog
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchStatus
 import com.receiptmgr.app.domain.model.lottery.WinningNumberSheet
 import com.receiptmgr.app.domain.policy.WinningNumberFetchPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -44,38 +40,6 @@ class WinningNumberDomainTest {
         assertEquals(BillingPeriod(2026, 8), BillingPeriod.latestDrawn(LocalDate.of(2026, 9, 25)))
         // 解析西元期別代碼
         assertEquals(BillingPeriod(2026, 8), BillingPeriod.fromGregorianPeriodCode("202608"))
-    }
-
-    @Test
-    fun `InvoicePrizeMatcher matches special, grand, first through sixth, and miss accurately`() {
-        assertEquals(PrizeType.SPECIAL_GRAND, InvoicePrizeMatcher.match("AB38548029", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.GRAND, InvoicePrizeMatcher.match("CD10138845", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.FIRST, InvoicePrizeMatcher.match("EF24121106", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.SECOND, InvoicePrizeMatcher.match("EF94121106", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.THIRD, InvoicePrizeMatcher.match("EF99121106", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.FOURTH, InvoicePrizeMatcher.match("EF99921106", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.FIFTH, InvoicePrizeMatcher.match("EF99991106", sampleSheet202606).prizeType)
-        assertEquals(PrizeType.SIXTH, InvoicePrizeMatcher.match("EF99999106", sampleSheet202606).prizeType)
-
-        val miss = InvoicePrizeMatcher.match("EF99999999", sampleSheet202606)
-        assertFalse(miss.isMatched)
-        assertNull(miss.prizeType)
-    }
-
-    @Test
-    fun `InvoicePrizeMatcher matchAll sorts matched prizes descending by bonus`() {
-        val invoices = listOf(
-            InvoiceHeader(invNum = "AA00000106", sellerName = "超商", amount = 50, invDate = "2026/05/10"),
-            InvoiceHeader(invNum = "BB99999999", sellerName = "咖啡", amount = 120, invDate = "2026/05/12"),
-            InvoiceHeader(invNum = "CC10138845", sellerName = "書局", amount = 300, invDate = "2026/05/15")
-        )
-
-        val results = InvoicePrizeMatcher.matchAll(invoices, sampleSheet202606)
-        assertEquals("CC10138845", results[0].invoiceNumber)
-        assertEquals(PrizeType.GRAND, results[0].prizeType)
-        assertEquals("AA00000106", results[1].invoiceNumber)
-        assertEquals(PrizeType.SIXTH, results[1].prizeType)
-        assertFalse(results[2].isMatched)
     }
 
     @Test
