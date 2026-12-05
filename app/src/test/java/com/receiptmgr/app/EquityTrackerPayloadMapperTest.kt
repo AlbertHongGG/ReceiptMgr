@@ -156,4 +156,58 @@ class EquityTrackerPayloadMapperTest {
         assertEquals(1, dto.items.size)
         assertEquals("177", dto.items[0].amount)
     }
+
+    @Test
+    fun testSameNameOffsetEliminatesCancelledItemsWithoutDistortingOthers() {
+        // 真實全家發票 EM-63382583 案例：+98 與 -98 同名沖銷，僅保留 37 與 49
+        val detail = InvoiceDetail(
+            invNum = "EM63382583",
+            invPeriod = "11510",
+            sellerName = "全家便利商店股份有限公司天文分公司",
+            sellerBan = "28414635",
+            sellerAddress = "台北市士林區美崙街118號",
+            amount = 86,
+            invDate = "2026-09-13",
+            invoiceTime = "13:48:01",
+            items = listOf(
+                InvoiceLineItem(1, "49元霜淇淋(口味不限)075", "1", "37", 37),
+                InvoiceLineItem(2, "杯裝木瓜牛奶霜淇淋", "2", "49", 98),
+                InvoiceLineItem(3, "杯裝木瓜牛奶霜淇淋", "2", "-49", -98),
+                InvoiceLineItem(4, "杯裝木瓜牛奶霜淇淋", "1", "49", 49)
+            )
+        )
+
+        val dto = EquityTrackerPayloadMapper.toDto(detail)
+        assertEquals(2, dto.items.size)
+        assertEquals("49元霜淇淋(口味不限)075", dto.items[0].name)
+        assertEquals("37", dto.items[0].amount)
+        assertEquals("杯裝木瓜牛奶霜淇淋", dto.items[1].name)
+        assertEquals("49", dto.items[1].amount)
+    }
+
+    @Test
+    fun testGeneralDiscountAndZeroDollarItemPreserved() {
+        val detail = InvoiceDetail(
+            invNum = "AB12345678",
+            invPeriod = "11510",
+            sellerName = "全家便利商店",
+            sellerBan = "12345678",
+            sellerAddress = "台北市",
+            amount = 90,
+            invDate = "2026-09-13",
+            invoiceTime = "12:00:00",
+            items = listOf(
+                InvoiceLineItem(1, "免費贈品", "1", "0", 0),
+                InvoiceLineItem(2, "拿鐵", "1", "60", 60),
+                InvoiceLineItem(3, "三明治", "1", "40", 40),
+                InvoiceLineItem(4, "滿額折價券", "1", "-10", -10)
+            )
+        )
+
+        val dto = EquityTrackerPayloadMapper.toDto(detail)
+        assertEquals(3, dto.items.size)
+        assertEquals("0", dto.items[0].amount)
+        assertEquals("54", dto.items[1].amount)
+        assertEquals("36", dto.items[2].amount)
+    }
 }

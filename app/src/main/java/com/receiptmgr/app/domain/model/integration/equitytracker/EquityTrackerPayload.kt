@@ -138,23 +138,11 @@ object EquityTrackerPayloadMapper {
             null
         }
 
-        val items = if (detail.items.isEmpty()) {
-            listOf(
-                EquityTrackerReceiptItemDto(
-                    name = normalizedName ?: "發票消費",
-                    amount = detail.amount.toString(),
-                    quantity = 1
-                )
-            )
-        } else {
-            detail.items.map { item ->
-                EquityTrackerReceiptItemDto(
-                    name = item.description.ifBlank { "一般品項" },
-                    amount = item.amount.toString(),
-                    quantity = parseQuantity(item.quantity)
-                )
-            }
-        }
+        val items = InvoiceLineReconciler.reconcile(
+            items = detail.items,
+            fallbackTitle = normalizedName ?: "發票消費",
+            invoiceTotalAmount = detail.amount
+        )
 
         return EquityTrackerReceiptPayloadDto(
             idempotencyKey = detail.invNum.trim().uppercase(Locale.US).ifBlank { null },
