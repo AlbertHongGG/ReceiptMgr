@@ -28,11 +28,13 @@ class DailyInvoiceSyncWorker(
             ?: AutoSyncTriggerSource.SCHEDULED
 
         val runResult = app.appContainer.dailyInvoiceAutoSyncOrchestrator.execute(triggerSource)
+        val shouldRetry = when (runResult) {
+            is AutoSyncRunResult.Failed -> runResult.isRetryable
+            is AutoSyncRunResult.PartialSuccess -> runResult.isRetryable
+            else -> false
+        }
 
-        return if (runResult is AutoSyncRunResult.Failed &&
-            runResult.isRetryable &&
-            runAttemptCount < MAX_RETRY_ATTEMPTS
-        ) {
+        return if (shouldRetry && runAttemptCount < MAX_RETRY_ATTEMPTS) {
             Result.retry()
         } else {
             Result.success()

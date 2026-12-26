@@ -3,6 +3,7 @@ package com.receiptmgr.app.data.storage
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import com.receiptmgr.app.data.storage.db.InvoiceDatabaseHelper
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.backup.BackupExportRecord
 import com.receiptmgr.app.domain.model.backup.BackupImportSummary
 import com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry
@@ -16,74 +17,70 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 發票本地持久化資料源實作 (InvoiceLocalDataSourceImpl)。
- *
- * 核心保證：
- * 1. 執行緒安全交易事務 (ACID)。
- * 2. 批次寫入冪等性，更新表頭時不破壞既有已下載之 has_detail 標記。
- * 3. 雙月發票一律按開立日期、時間降序排序，確保離線讀取與線上排序一致。
- * 4. 游標 (Cursor) 嚴格使用 use 區塊自動關閉，杜絕記憶體洩漏。
+ * 多載具發票本地持久化資料源實作 (InvoiceLocalDataSourceImpl)。
  */
 class InvoiceLocalDataSourceImpl(
     private val dbHelper: InvoiceDatabaseHelper
 ) : InvoiceLocalDataSource {
 
-    override suspend fun getInvoicesByPeriod(period: BillingPeriod): List<InvoiceHeader> =
-        withContext(Dispatchers.IO) {
-            val db = dbHelper.readableDatabase
-            val periodCode = period.rocPeriodCode
-            val cursor = db.query(
-                InvoiceDatabaseHelper.TABLE_INVOICES,
-                arrayOf(
-                    InvoiceDatabaseHelper.COL_INV_NUM,
-                    InvoiceDatabaseHelper.COL_INV_PERIOD,
-                    InvoiceDatabaseHelper.COL_SELLER_NAME,
-                    InvoiceDatabaseHelper.COL_SELLER_BAN,
-                    InvoiceDatabaseHelper.COL_SELLER_ADDRESS,
-                    InvoiceDatabaseHelper.COL_AMOUNT,
-                    InvoiceDatabaseHelper.COL_INV_DATE,
-                    InvoiceDatabaseHelper.COL_INVOICE_TIME,
-                    InvoiceDatabaseHelper.COL_CARD_NO
-                ),
-                "${InvoiceDatabaseHelper.COL_INV_PERIOD} = ?",
-                arrayOf(periodCode),
-                null,
-                null,
-                "${InvoiceDatabaseHelper.COL_INV_DATE} DESC, ${InvoiceDatabaseHelper.COL_INVOICE_TIME} DESC, ${InvoiceDatabaseHelper.COL_INV_NUM} DESC"
-            )
+    override suspend fun getInvoicesByPeriod(
+        accountId: AccountId,
+        period: BillingPeriod
+    ): List<InvoiceHeader> = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        val cursor = db.query(
+            InvoiceDatabaseHelper.TABLE_INVOICES,
+            arrayOf(
+                InvoiceDatabaseHelper.COL_INV_NUM,
+                InvoiceDatabaseHelper.COL_INV_PERIOD,
+                InvoiceDatabaseHelper.COL_SELLER_NAME,
+                InvoiceDatabaseHelper.COL_SELLER_BAN,
+                InvoiceDatabaseHelper.COL_SELLER_ADDRESS,
+                InvoiceDatabaseHelper.COL_AMOUNT,
+                InvoiceDatabaseHelper.COL_INV_DATE,
+                InvoiceDatabaseHelper.COL_INVOICE_TIME,
+                InvoiceDatabaseHelper.COL_CARD_NO
+            ),
+            "${InvoiceDatabaseHelper.COL_ACCOUNT_ID} = ? AND ${InvoiceDatabaseHelper.COL_INV_PERIOD} = ?",
+            arrayOf(accountId.value, period.rocPeriodCode),
+            null,
+            null,
+            "${InvoiceDatabaseHelper.COL_INV_DATE} DESC, ${InvoiceDatabaseHelper.COL_INVOICE_TIME} DESC, ${InvoiceDatabaseHelper.COL_INV_NUM} DESC"
+        )
 
-            val list = mutableListOf<InvoiceHeader>()
-            cursor.use { c ->
-                val idxInvNum = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_NUM)
-                val idxInvPeriod = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_PERIOD)
-                val idxSellerName = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_NAME)
-                val idxSellerBan = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_BAN)
-                val idxSellerAddress = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_ADDRESS)
-                val idxAmount = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_AMOUNT)
-                val idxInvDate = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_DATE)
-                val idxInvoiceTime = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INVOICE_TIME)
-                val idxCardNo = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_CARD_NO)
+        val list = mutableListOf<InvoiceHeader>()
+        cursor.use { c ->
+            val idxInvNum = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_NUM)
+            val idxInvPeriod = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_PERIOD)
+            val idxSellerName = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_NAME)
+            val idxSellerBan = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_BAN)
+            val idxSellerAddress = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_ADDRESS)
+            val idxAmount = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_AMOUNT)
+            val idxInvDate = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_DATE)
+            val idxInvoiceTime = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INVOICE_TIME)
+            val idxCardNo = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_CARD_NO)
 
-                while (c.moveToNext()) {
-                    list.add(
-                        InvoiceHeader(
-                            invNum = c.getString(idxInvNum),
-                            invPeriod = c.getString(idxInvPeriod),
-                            sellerName = c.getString(idxSellerName),
-                            sellerBan = c.getString(idxSellerBan),
-                            sellerAddress = c.getString(idxSellerAddress),
-                            amount = c.getInt(idxAmount),
-                            invDate = c.getString(idxInvDate),
-                            invoiceTime = c.getString(idxInvoiceTime),
-                            cardNo = c.getString(idxCardNo)
-                        )
+            while (c.moveToNext()) {
+                list.add(
+                    InvoiceHeader(
+                        invNum = c.getString(idxInvNum),
+                        invPeriod = c.getString(idxInvPeriod),
+                        sellerName = c.getString(idxSellerName),
+                        sellerBan = c.getString(idxSellerBan),
+                        sellerAddress = c.getString(idxSellerAddress),
+                        amount = c.getInt(idxAmount),
+                        invDate = c.getString(idxInvDate),
+                        invoiceTime = c.getString(idxInvoiceTime),
+                        cardNo = c.getString(idxCardNo)
                     )
-                }
+                )
             }
-            list
         }
+        list
+    }
 
     override suspend fun upsertInvoices(
+        accountId: AccountId,
         period: BillingPeriod,
         invoices: List<InvoiceHeader>
     ): Unit = withContext(Dispatchers.IO) {
@@ -96,6 +93,7 @@ class InvoiceLocalDataSourceImpl(
             for (inv in invoices) {
                 val effectivePeriod = if (inv.invPeriod.isNotBlank()) inv.invPeriod else periodCode
                 val cv = ContentValues().apply {
+                    put(InvoiceDatabaseHelper.COL_ACCOUNT_ID, accountId.value)
                     put(InvoiceDatabaseHelper.COL_INV_PERIOD, effectivePeriod)
                     put(InvoiceDatabaseHelper.COL_SELLER_NAME, inv.sellerName)
                     put(InvoiceDatabaseHelper.COL_SELLER_BAN, inv.sellerBan)
@@ -125,6 +123,7 @@ class InvoiceLocalDataSourceImpl(
             }
 
             val metaCv = ContentValues().apply {
+                put(InvoiceDatabaseHelper.COL_META_ACCOUNT_ID, accountId.value)
                 put(InvoiceDatabaseHelper.COL_META_PERIOD_CODE, periodCode)
                 put(InvoiceDatabaseHelper.COL_META_LAST_SYNC_TIME, now)
                 put(InvoiceDatabaseHelper.COL_META_TOTAL_INVOICES, invoices.size)
@@ -133,8 +132,8 @@ class InvoiceLocalDataSourceImpl(
             val metaUpdated = db.update(
                 InvoiceDatabaseHelper.TABLE_PERIOD_METADATA,
                 metaCv,
-                "${InvoiceDatabaseHelper.COL_META_PERIOD_CODE} = ?",
-                arrayOf(periodCode)
+                "${InvoiceDatabaseHelper.COL_META_ACCOUNT_ID} = ? AND ${InvoiceDatabaseHelper.COL_META_PERIOD_CODE} = ?",
+                arrayOf(accountId.value, periodCode)
             )
             if (metaUpdated == 0) {
                 db.insert(InvoiceDatabaseHelper.TABLE_PERIOD_METADATA, null, metaCv)
@@ -146,33 +145,34 @@ class InvoiceLocalDataSourceImpl(
         }
     }
 
-    override suspend fun getPendingDetailInvoices(period: BillingPeriod): List<Pair<String, String>> =
-        withContext(Dispatchers.IO) {
-            val db = dbHelper.readableDatabase
-            val periodCode = period.rocPeriodCode
-            val cursor = db.query(
-                InvoiceDatabaseHelper.TABLE_INVOICES,
-                arrayOf(
-                    InvoiceDatabaseHelper.COL_INV_NUM,
-                    InvoiceDatabaseHelper.COL_INV_DATE
-                ),
-                "${InvoiceDatabaseHelper.COL_INV_PERIOD} = ? AND ${InvoiceDatabaseHelper.COL_HAS_DETAIL} = 0",
-                arrayOf(periodCode),
-                null,
-                null,
-                "${InvoiceDatabaseHelper.COL_INV_DATE} DESC, ${InvoiceDatabaseHelper.COL_INVOICE_TIME} DESC, ${InvoiceDatabaseHelper.COL_INV_NUM} DESC"
-            )
+    override suspend fun getPendingDetailInvoices(
+        accountId: AccountId,
+        period: BillingPeriod
+    ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        val cursor = db.query(
+            InvoiceDatabaseHelper.TABLE_INVOICES,
+            arrayOf(
+                InvoiceDatabaseHelper.COL_INV_NUM,
+                InvoiceDatabaseHelper.COL_INV_DATE
+            ),
+            "${InvoiceDatabaseHelper.COL_ACCOUNT_ID} = ? AND ${InvoiceDatabaseHelper.COL_INV_PERIOD} = ? AND ${InvoiceDatabaseHelper.COL_HAS_DETAIL} = 0",
+            arrayOf(accountId.value, period.rocPeriodCode),
+            null,
+            null,
+            "${InvoiceDatabaseHelper.COL_INV_DATE} DESC, ${InvoiceDatabaseHelper.COL_INVOICE_TIME} DESC, ${InvoiceDatabaseHelper.COL_INV_NUM} DESC"
+        )
 
-            val list = mutableListOf<Pair<String, String>>()
-            cursor.use { c ->
-                val idxInvNum = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_NUM)
-                val idxInvDate = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_DATE)
-                while (c.moveToNext()) {
-                    list.add(Pair(c.getString(idxInvNum), c.getString(idxInvDate)))
-                }
+        val list = mutableListOf<Pair<String, String>>()
+        cursor.use { c ->
+            val idxInvNum = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_NUM)
+            val idxInvDate = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_DATE)
+            while (c.moveToNext()) {
+                list.add(Pair(c.getString(idxInvNum), c.getString(idxInvDate)))
             }
-            list
         }
+        list
+    }
 
     override suspend fun hasInvoiceDetail(invNum: String): Boolean =
         withContext(Dispatchers.IO) {
@@ -194,7 +194,6 @@ class InvoiceLocalDataSourceImpl(
         withContext(Dispatchers.IO) {
             val db = dbHelper.readableDatabase
 
-            // 先查詢主表 (必須 has_detail == 1 才代表明細已存入)
             val headerCursor = db.query(
                 InvoiceDatabaseHelper.TABLE_INVOICES,
                 null,
@@ -226,7 +225,6 @@ class InvoiceLocalDataSourceImpl(
 
             if (detailBase == null) return@withContext null
 
-            // 查詢明細品項表
             val itemsCursor = db.query(
                 InvoiceDatabaseHelper.TABLE_INVOICE_ITEMS,
                 null,
@@ -261,81 +259,95 @@ class InvoiceLocalDataSourceImpl(
             detailBase!!.copy(items = items)
         }
 
-    override suspend fun saveInvoiceDetail(detail: InvoiceDetail): Unit =
+    override suspend fun saveInvoiceDetail(
+        accountId: AccountId,
+        detail: InvoiceDetail
+    ): Unit = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        val now = System.currentTimeMillis()
+
+        db.beginTransaction()
+        try {
+            val cv = ContentValues().apply {
+                put(InvoiceDatabaseHelper.COL_ACCOUNT_ID, accountId.value)
+                put(InvoiceDatabaseHelper.COL_INV_PERIOD, detail.invPeriod)
+                put(InvoiceDatabaseHelper.COL_SELLER_NAME, detail.sellerName)
+                put(InvoiceDatabaseHelper.COL_SELLER_BAN, detail.sellerBan)
+                put(InvoiceDatabaseHelper.COL_SELLER_ADDRESS, detail.sellerAddress)
+                put(InvoiceDatabaseHelper.COL_BUYER_BAN, detail.buyerBan)
+                put(InvoiceDatabaseHelper.COL_AMOUNT, detail.amount)
+                put(InvoiceDatabaseHelper.COL_INV_DATE, detail.invDate)
+                put(InvoiceDatabaseHelper.COL_INVOICE_TIME, detail.invoiceTime)
+                put(InvoiceDatabaseHelper.COL_CARD_NO, detail.cardNo)
+                put(InvoiceDatabaseHelper.COL_HAS_DETAIL, 1)
+                put(InvoiceDatabaseHelper.COL_UPDATED_AT, now)
+            }
+
+            val updatedRows = db.update(
+                InvoiceDatabaseHelper.TABLE_INVOICES,
+                cv,
+                "${InvoiceDatabaseHelper.COL_INV_NUM} = ?",
+                arrayOf(detail.invNum)
+            )
+
+            if (updatedRows == 0) {
+                cv.put(InvoiceDatabaseHelper.COL_INV_NUM, detail.invNum)
+                cv.put(InvoiceDatabaseHelper.COL_CREATED_AT, now)
+                db.insert(InvoiceDatabaseHelper.TABLE_INVOICES, null, cv)
+            }
+
+            db.delete(
+                InvoiceDatabaseHelper.TABLE_INVOICE_ITEMS,
+                "${InvoiceDatabaseHelper.COL_ITEM_INV_NUM} = ?",
+                arrayOf(detail.invNum)
+            )
+
+            insertLineItems(db, detail.invNum, detail.items)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override suspend fun getPeriodSummary(
+        accountId: AccountId,
+        period: BillingPeriod
+    ): PeriodInvoiceSummary? = withContext(Dispatchers.IO) {
+        val invoices = getInvoicesByPeriod(accountId, period)
+        if (invoices.isEmpty()) null else PeriodInvoiceSummary.fromInvoices(period, invoices)
+    }
+
+    override suspend fun hasLocalArchive(
+        accountId: AccountId,
+        period: BillingPeriod
+    ): Boolean = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        val cursor = db.rawQuery(
+            "SELECT 1 FROM ${InvoiceDatabaseHelper.TABLE_INVOICES} WHERE ${InvoiceDatabaseHelper.COL_ACCOUNT_ID} = ? AND ${InvoiceDatabaseHelper.COL_INV_PERIOD} = ? LIMIT 1",
+            arrayOf(accountId.value, period.rocPeriodCode)
+        )
+        cursor.use { it.moveToFirst() }
+    }
+
+    override suspend fun deleteInvoicesByAccount(accountId: AccountId): Unit =
         withContext(Dispatchers.IO) {
             val db = dbHelper.writableDatabase
-            val now = System.currentTimeMillis()
-
             db.beginTransaction()
             try {
-                val cv = ContentValues().apply {
-                    put(InvoiceDatabaseHelper.COL_INV_PERIOD, detail.invPeriod)
-                    put(InvoiceDatabaseHelper.COL_SELLER_NAME, detail.sellerName)
-                    put(InvoiceDatabaseHelper.COL_SELLER_BAN, detail.sellerBan)
-                    put(InvoiceDatabaseHelper.COL_SELLER_ADDRESS, detail.sellerAddress)
-                    put(InvoiceDatabaseHelper.COL_BUYER_BAN, detail.buyerBan)
-                    put(InvoiceDatabaseHelper.COL_AMOUNT, detail.amount)
-                    put(InvoiceDatabaseHelper.COL_INV_DATE, detail.invDate)
-                    put(InvoiceDatabaseHelper.COL_INVOICE_TIME, detail.invoiceTime)
-                    put(InvoiceDatabaseHelper.COL_CARD_NO, detail.cardNo)
-                    put(InvoiceDatabaseHelper.COL_HAS_DETAIL, 1)
-                    put(InvoiceDatabaseHelper.COL_UPDATED_AT, now)
-                }
-
-                val updatedRows = db.update(
-                    InvoiceDatabaseHelper.TABLE_INVOICES,
-                    cv,
-                    "${InvoiceDatabaseHelper.COL_INV_NUM} = ?",
-                    arrayOf(detail.invNum)
-                )
-
-                if (updatedRows == 0) {
-                    cv.put(InvoiceDatabaseHelper.COL_INV_NUM, detail.invNum)
-                    cv.put(InvoiceDatabaseHelper.COL_CREATED_AT, now)
-                    db.insert(InvoiceDatabaseHelper.TABLE_INVOICES, null, cv)
-                }
-
-                // 刪除此發票舊品項以確保冪等
+                // 外鍵級聯自動清除該帳號發票所屬之 invoice_items 與 invoice_export_records
                 db.delete(
-                    InvoiceDatabaseHelper.TABLE_INVOICE_ITEMS,
-                    "${InvoiceDatabaseHelper.COL_ITEM_INV_NUM} = ?",
-                    arrayOf(detail.invNum)
+                    InvoiceDatabaseHelper.TABLE_INVOICES,
+                    "${InvoiceDatabaseHelper.COL_ACCOUNT_ID} = ?",
+                    arrayOf(accountId.value)
                 )
-
-                // 批次寫入新品項
-                for (item in detail.items) {
-                    val itemCv = ContentValues().apply {
-                        put(InvoiceDatabaseHelper.COL_ITEM_INV_NUM, detail.invNum)
-                        put(InvoiceDatabaseHelper.COL_ITEM_ROW_NUM, item.rowNum)
-                        put(InvoiceDatabaseHelper.COL_ITEM_DESCRIPTION, item.description)
-                        put(InvoiceDatabaseHelper.COL_ITEM_QUANTITY, item.quantity)
-                        put(InvoiceDatabaseHelper.COL_ITEM_UNIT_PRICE, item.unitPrice)
-                        put(InvoiceDatabaseHelper.COL_ITEM_AMOUNT, item.amount)
-                    }
-                    db.insert(InvoiceDatabaseHelper.TABLE_INVOICE_ITEMS, null, itemCv)
-                }
-
+                db.delete(
+                    InvoiceDatabaseHelper.TABLE_PERIOD_METADATA,
+                    "${InvoiceDatabaseHelper.COL_META_ACCOUNT_ID} = ?",
+                    arrayOf(accountId.value)
+                )
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
-            }
-        }
-
-    override suspend fun getPeriodSummary(period: BillingPeriod): PeriodInvoiceSummary? =
-        withContext(Dispatchers.IO) {
-            val invoices = getInvoicesByPeriod(period)
-            if (invoices.isEmpty()) null else PeriodInvoiceSummary.fromInvoices(period, invoices)
-        }
-
-    override suspend fun hasLocalArchive(period: BillingPeriod): Boolean =
-        withContext(Dispatchers.IO) {
-            val db = dbHelper.readableDatabase
-            val cursor = db.rawQuery(
-                "SELECT 1 FROM ${InvoiceDatabaseHelper.TABLE_INVOICES} WHERE ${InvoiceDatabaseHelper.COL_INV_PERIOD} = ? LIMIT 1",
-                arrayOf(period.rocPeriodCode)
-            )
-            cursor.use {
-                it.moveToFirst()
             }
         }
 
@@ -343,7 +355,6 @@ class InvoiceLocalDataSourceImpl(
         withContext(Dispatchers.IO) {
             val db = dbHelper.readableDatabase
 
-            // 1. 一次載入所有品項並依 inv_num 分組
             val itemsByInvNum = HashMap<String, MutableList<InvoiceLineItem>>()
             db.query(
                 InvoiceDatabaseHelper.TABLE_INVOICE_ITEMS,
@@ -374,7 +385,6 @@ class InvoiceLocalDataSourceImpl(
                 }
             }
 
-            // 2. 一次載入所有外部匯出紀錄並依 inv_num 分組
             val exportsByInvNum = HashMap<String, MutableList<BackupExportRecord>>()
             db.query(
                 InvoiceDatabaseHelper.TABLE_INVOICE_EXPORT_RECORDS,
@@ -399,7 +409,6 @@ class InvoiceLocalDataSourceImpl(
                 }
             }
 
-            // 3. 讀取全部發票主表
             val entries = mutableListOf<BackupInvoiceEntry>()
             db.query(
                 InvoiceDatabaseHelper.TABLE_INVOICES,
@@ -411,6 +420,7 @@ class InvoiceLocalDataSourceImpl(
                 "${InvoiceDatabaseHelper.COL_INV_DATE} DESC, ${InvoiceDatabaseHelper.COL_INVOICE_TIME} DESC, ${InvoiceDatabaseHelper.COL_INV_NUM} DESC"
             ).use { c ->
                 val idxInvNum = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_NUM)
+                val idxAccountId = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_ACCOUNT_ID)
                 val idxPeriod = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_INV_PERIOD)
                 val idxSellerName = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_NAME)
                 val idxSellerBan = c.getColumnIndexOrThrow(InvoiceDatabaseHelper.COL_SELLER_BAN)
@@ -427,6 +437,7 @@ class InvoiceLocalDataSourceImpl(
                     val items = itemsByInvNum[invNum] ?: emptyList()
                     entries.add(
                         BackupInvoiceEntry(
+                            accountId = c.getString(idxAccountId),
                             invNum = invNum,
                             invPeriod = c.getString(idxPeriod),
                             sellerName = c.getString(idxSellerName),
@@ -461,6 +472,7 @@ class InvoiceLocalDataSourceImpl(
             try {
                 for (entry in entries) {
                     val cleanInvNum = entry.invNum.trim().uppercase()
+                    val cleanAccountId = entry.accountId.trim().uppercase()
                     val existingHasDetail: Int? = db.rawQuery(
                         "SELECT ${InvoiceDatabaseHelper.COL_HAS_DETAIL} FROM ${InvoiceDatabaseHelper.TABLE_INVOICES} WHERE ${InvoiceDatabaseHelper.COL_INV_NUM} = ? LIMIT 1",
                         arrayOf(cleanInvNum)
@@ -472,9 +484,9 @@ class InvoiceLocalDataSourceImpl(
 
                     when {
                         existingHasDetail == null -> {
-                            // 全新發票：完整寫入表頭與品項
                             val cv = ContentValues().apply {
                                 put(InvoiceDatabaseHelper.COL_INV_NUM, cleanInvNum)
+                                put(InvoiceDatabaseHelper.COL_ACCOUNT_ID, cleanAccountId)
                                 put(InvoiceDatabaseHelper.COL_INV_PERIOD, entry.invPeriod)
                                 put(InvoiceDatabaseHelper.COL_SELLER_NAME, entry.sellerName)
                                 put(InvoiceDatabaseHelper.COL_SELLER_BAN, entry.sellerBan)
@@ -497,8 +509,8 @@ class InvoiceLocalDataSourceImpl(
                         }
 
                         existingHasDetail == 0 && incomingHasDetail -> {
-                            // 本地僅有表頭但備份有完整明細 -> 無損升級補齊
                             val cv = ContentValues().apply {
+                                put(InvoiceDatabaseHelper.COL_ACCOUNT_ID, cleanAccountId)
                                 if (entry.sellerAddress.isNotBlank()) {
                                     put(InvoiceDatabaseHelper.COL_SELLER_ADDRESS, entry.sellerAddress)
                                 }
@@ -524,12 +536,10 @@ class InvoiceLocalDataSourceImpl(
                         }
 
                         else -> {
-                            // 本地已具備完整明細（或雙方皆無明細）：保持本地不降級
                             skippedExisting++
                         }
                     }
 
-                    // 聯集還原外部匯出紀錄（已存在則略過）
                     for (exp in entry.exportRecords) {
                         val expCv = ContentValues().apply {
                             put(InvoiceDatabaseHelper.COL_EXPORT_INV_NUM, cleanInvNum)

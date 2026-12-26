@@ -77,6 +77,7 @@ open class UpiInvoiceApiClient(
             agentName = "發票清單",
             sealedPacket = sealedPacket,
             requestSummary = mapOf(
+                "account_id" to session.barcode.trim().uppercase(),
                 "action" to reqData.action,
                 "startDate" to reqData.startDate,
                 "endDate" to reqData.endDate,
@@ -116,6 +117,7 @@ open class UpiInvoiceApiClient(
             agentName = "發票明細",
             sealedPacket = sealedPacket,
             requestSummary = mapOf(
+                "account_id" to session.barcode.trim().uppercase(),
                 "action" to reqData.action,
                 "invNum" to reqData.invNum,
                 "invDate" to reqData.invDate,

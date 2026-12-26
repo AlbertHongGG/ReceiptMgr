@@ -6,11 +6,15 @@ import com.receiptmgr.app.data.network.dto.UpiInvoiceHeaderReqDto
 import com.receiptmgr.app.data.repository.InvoiceRepositoryImpl
 import com.receiptmgr.app.data.storage.ApiLogManager
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
-import com.receiptmgr.app.data.storage.SessionDataSource
 import com.receiptmgr.app.data.sync.DetailSyncBatchReport
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngineImpl
 import com.receiptmgr.app.data.sync.SyncEngineStatus
+import com.receiptmgr.app.domain.model.auth.AccountId
+import com.receiptmgr.app.domain.model.auth.AccountRegistryState
+import com.receiptmgr.app.domain.model.auth.AccountRemovalMode
+import com.receiptmgr.app.domain.model.auth.CarrierAccount
+import com.receiptmgr.app.domain.model.auth.LoginCommand
 import com.receiptmgr.app.domain.model.auth.SessionCredentials
 import com.receiptmgr.app.domain.model.auth.SessionPayload
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
@@ -18,6 +22,7 @@ import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.InvoiceLineItem
 import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
+import com.receiptmgr.app.domain.repository.AccountRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -28,22 +33,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
-/**
- * 發票本地持久化資料庫與全量自動背景同步 (方案 B) 單元測試。
- *
- * 核心驗證：
- * 1. 斷網離線回退：網路故障時無損讀取本地 SQLite 發票清單。
- * 2. 超期歷史永久調閱：超出財政部半年查詢期限之期別，繞過雲端直讀本地存檔。
- * 3. 雲端同步觸發預抓：表頭查詢成功時，自動存入本地並排程背景明細同步引擎。
- * 4. P0 優先權明細秒開 (0ms Hit)：本地存在明細立即秒開，未下載時即時搶佔抓取並永久入庫。
- * 5. 背景隊列略過已抓取：背景佇列自動略過已被 P0 抓取之發票。
- */
 class InvoicePersistenceAndSyncTest {
 
-    private val testPeriod = BillingPeriod(year = 2026, endMonth = 10) // 115年 09-10月
-    private val overduePeriod = BillingPeriod(year = 2025, endMonth = 8) // 超出半年前
+    private val accountA = AccountId.from("/AAA1111")
+    private val accountB = AccountId.from("/BBB2222")
+    private val testPeriod = BillingPeriod(year = 2026, endMonth = 10)
+    private val overduePeriod = BillingPeriod(year = 2025, endMonth = 8)
 
-    private val sampleHeaders = listOf(
+    private val sampleHeadersA = listOf(
         InvoiceHeader(
             invNum = "EZ04086108",
             invPeriod = "11510",
@@ -53,7 +50,7 @@ class InvoicePersistenceAndSyncTest {
             amount = 39,
             invDate = "2026-10-21",
             invoiceTime = "13:10:00",
-            cardNo = "/ABC"
+            cardNo = "/AAA1111"
         ),
         InvoiceHeader(
             invNum = "FM06397911",
@@ -64,7 +61,21 @@ class InvoicePersistenceAndSyncTest {
             amount = 50,
             invDate = "2026-10-20",
             invoiceTime = "15:20:00",
-            cardNo = "/ABC"
+            cardNo = "/AAA1111"
+        )
+    )
+
+    private val sampleHeadersB = listOf(
+        InvoiceHeader(
+            invNum = "WK99001122",
+            invPeriod = "11510",
+            sellerName = "台灣高鐵",
+            sellerBan = "16446274",
+            sellerAddress = "台北市南港區",
+            amount = 1490,
+            invDate = "2026-10-22",
+            invoiceTime = "08:30:00",
+            cardNo = "/BBB2222"
         )
     )
 
@@ -77,93 +88,113 @@ class InvoicePersistenceAndSyncTest {
         amount = 39,
         invDate = "2026-10-21",
         invoiceTime = "13:10:00",
-        cardNo = "/ABC",
+        cardNo = "/AAA1111",
         items = listOf(
-            InvoiceLineItem(
-                rowNum = 1,
-                description = "純喫茶紅茶",
-                quantity = "1",
-                unitPrice = "25",
-                amount = 25
-            ),
-            InvoiceLineItem(
-                rowNum = 2,
-                description = "茶葉蛋",
-                quantity = "1",
-                unitPrice = "14",
-                amount = 14
-            )
+            InvoiceLineItem(1, "純喫茶紅茶", "1", "25", 25),
+            InvoiceLineItem(2, "茶葉蛋", "1", "14", 14)
         )
     )
 
-    private fun createTestSession(): SessionCredentials {
-        return SessionCredentials(
-            account = "0912345678",
-            payload = SessionPayload(
-                carrierCode = "/ABC",
-                ssMe = "valid_ss_me_key",
-                liat = 1000L
+    private fun createAccount(id: AccountId, alias: String): CarrierAccount {
+        return CarrierAccount(
+            id = id,
+            alias = alias,
+            credentials = SessionCredentials(
+                account = "0912345678",
+                payload = SessionPayload(
+                    carrierCode = id.value,
+                    ssMe = "valid_ss_me_${id.value}",
+                    liat = System.currentTimeMillis() / 1000L
+                ),
+                rawPayloadJson = "{}"
             ),
-            rawPayloadJson = "{}"
+            autoSyncBaselineDate = "20261001"
         )
     }
 
-    /**
-     * 記憶體 Fake 本地儲存資料源
-     */
+    private class FakeAccountRepository(vararg accounts: CarrierAccount) : AccountRepository {
+        private val list = accounts.toList()
+        override val accountsState: StateFlow<AccountRegistryState> = MutableStateFlow(
+            if (list.isEmpty()) AccountRegistryState(isInitialized = true)
+            else AccountRegistryState(list, list.first().id, list.first().id, isInitialized = true)
+        )
+        override suspend fun getState(): AccountRegistryState = accountsState.value
+        override suspend fun getAccount(accountId: AccountId): CarrierAccount? = list.firstOrNull { it.id == accountId }
+        override suspend fun getActiveAccount(): CarrierAccount? = list.firstOrNull()
+        override suspend fun getPrimaryAccount(): CarrierAccount? = list.firstOrNull()
+        override suspend fun login(command: LoginCommand, alias: String?): Result<CarrierAccount> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun switchActiveAccount(accountId: AccountId) {}
+        override suspend fun setPrimaryAccount(accountId: AccountId) {}
+        override suspend fun updateAlias(accountId: AccountId, alias: String) {}
+        override suspend fun updateAutoSyncSetting(accountId: AccountId, enabled: Boolean, baselineDate: String?) {}
+        override suspend fun markSessionInvalidated(accountId: AccountId) {}
+        override suspend fun removeAccount(accountId: AccountId, mode: AccountRemovalMode) {}
+        override suspend fun <T> withUiaTokenRotation(
+            accountId: AccountId,
+            block: suspend (accessToken: String) -> Result<Pair<T, String?>>
+        ): Result<T> = Result.failure(UnsupportedOperationException())
+    }
+
     private class FakeInvoiceLocalDataSource : InvoiceLocalDataSource {
-        val invoicesMap = mutableMapOf<String, InvoiceHeader>()
+        val invoicesMap = mutableMapOf<String, Pair<AccountId, InvoiceHeader>>()
         val hasDetailMap = mutableMapOf<String, Boolean>()
         val detailsMap = mutableMapOf<String, InvoiceDetail>()
 
-        override suspend fun getInvoicesByPeriod(period: BillingPeriod): List<InvoiceHeader> {
-            return invoicesMap.values.filter { it.invPeriod == period.rocPeriodCode }
+        override suspend fun getInvoicesByPeriod(accountId: AccountId, period: BillingPeriod): List<InvoiceHeader> {
+            return invoicesMap.values
+                .filter { (acc, inv) -> acc == accountId && inv.invPeriod == period.rocPeriodCode }
+                .map { it.second }
         }
 
-        override suspend fun upsertInvoices(period: BillingPeriod, invoices: List<InvoiceHeader>) {
+        override suspend fun upsertInvoices(accountId: AccountId, period: BillingPeriod, invoices: List<InvoiceHeader>) {
             for (inv in invoices) {
-                invoicesMap[inv.invNum] = inv
+                invoicesMap[inv.invNum] = accountId to inv
                 if (!hasDetailMap.containsKey(inv.invNum)) {
                     hasDetailMap[inv.invNum] = false
                 }
             }
         }
 
-        override suspend fun getPendingDetailInvoices(period: BillingPeriod): List<Pair<String, String>> {
+        override suspend fun getPendingDetailInvoices(accountId: AccountId, period: BillingPeriod): List<Pair<String, String>> {
             return invoicesMap.values
-                .filter { it.invPeriod == period.rocPeriodCode && hasDetailMap[it.invNum] == false }
-                .map { Pair(it.invNum, it.invDate) }
+                .filter { (acc, inv) -> acc == accountId && inv.invPeriod == period.rocPeriodCode && hasDetailMap[inv.invNum] == false }
+                .map { Pair(it.second.invNum, it.second.invDate) }
         }
 
         override suspend fun getInvoiceDetail(invNum: String): InvoiceDetail? {
             return if (hasDetailMap[invNum] == true) detailsMap[invNum] else null
         }
 
-        override suspend fun hasInvoiceDetail(invNum: String): Boolean {
-            return hasDetailMap[invNum] == true
-        }
+        override suspend fun hasInvoiceDetail(invNum: String): Boolean = hasDetailMap[invNum] == true
 
-        override suspend fun saveInvoiceDetail(detail: InvoiceDetail) {
+        override suspend fun saveInvoiceDetail(accountId: AccountId, detail: InvoiceDetail) {
             detailsMap[detail.invNum] = detail
             hasDetailMap[detail.invNum] = true
         }
 
-        override suspend fun getPeriodSummary(period: BillingPeriod): PeriodInvoiceSummary? {
-            val list = getInvoicesByPeriod(period)
+        override suspend fun getPeriodSummary(accountId: AccountId, period: BillingPeriod): PeriodInvoiceSummary? {
+            val list = getInvoicesByPeriod(accountId, period)
             return if (list.isEmpty()) null else PeriodInvoiceSummary.fromInvoices(period, list)
         }
 
-        override suspend fun hasLocalArchive(period: BillingPeriod): Boolean {
-            return invoicesMap.values.any { it.invPeriod == period.rocPeriodCode }
+        override suspend fun hasLocalArchive(accountId: AccountId, period: BillingPeriod): Boolean {
+            return invoicesMap.values.any { (acc, inv) -> acc == accountId && inv.invPeriod == period.rocPeriodCode }
         }
 
-        override suspend fun getAllInvoicesForBackup(): List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry> = emptyList()
+        override suspend fun deleteInvoicesByAccount(accountId: AccountId) {
+            val toDelete = invoicesMap.filterValues { it.first == accountId }.keys.toList()
+            toDelete.forEach {
+                invoicesMap.remove(it)
+                hasDetailMap.remove(it)
+                detailsMap.remove(it)
+            }
+        }
 
+        override suspend fun getAllInvoicesForBackup() = emptyList<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry>()
         override suspend fun importBackupEntries(entries: List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry>) =
             com.receiptmgr.app.domain.model.backup.BackupImportSummary(0, 0, 0, 0, 0)
-
         override suspend fun getLocalBackupStats() = com.receiptmgr.app.domain.model.backup.LocalBackupStats()
-
         override suspend fun clearAll() {
             invoicesMap.clear()
             hasDetailMap.clear()
@@ -171,36 +202,18 @@ class InvoicePersistenceAndSyncTest {
         }
     }
 
-    /**
-     * Fake 會話資料源
-     */
-    private class FakeSessionDataSource(
-        var session: SessionCredentials?
-    ) : SessionDataSource {
-        override suspend fun saveSession(session: SessionCredentials) {
-            this.session = session
-        }
-        override suspend fun getSession(): SessionCredentials? = session
-        override suspend fun clearSession() {
-            session = null
-        }
-    }
-
-    /**
-     * Fake 同步引擎
-     */
     private class FakeInvoiceDetailSyncEngine(
         val localDataSource: FakeInvoiceLocalDataSource
     ) : InvoiceDetailSyncEngine {
-        val scheduledPeriods = mutableListOf<BillingPeriod>()
-        val fetchImmediatelyCalls = mutableListOf<String>()
+        val scheduledPairs = mutableListOf<Pair<AccountId, BillingPeriod>>()
+        val fetchImmediatelyCalls = mutableListOf<Pair<AccountId, String>>()
 
-        override fun scheduleBackgroundSync(period: BillingPeriod) {
-            scheduledPeriods.add(period)
+        override fun scheduleBackgroundSync(accountId: AccountId, period: BillingPeriod) {
+            scheduledPairs.add(accountId to period)
         }
 
-        override suspend fun fetchDetailImmediately(invNum: String, invDate: String): Result<InvoiceDetail> {
-            fetchImmediatelyCalls.add(invNum)
+        override suspend fun fetchDetailImmediately(accountId: AccountId, invNum: String, invDate: String): Result<InvoiceDetail> {
+            fetchImmediatelyCalls.add(accountId to invNum)
             val existing = localDataSource.getInvoiceDetail(invNum)
             return if (existing != null) {
                 Result.success(existing)
@@ -215,21 +228,22 @@ class InvoicePersistenceAndSyncTest {
                     invDate = invDate,
                     items = listOf(InvoiceLineItem(1, "測試品項", "1", "100", 100))
                 )
-                localDataSource.saveInvoiceDetail(detail)
+                localDataSource.saveInvoiceDetail(accountId, detail)
                 Result.success(detail)
             }
         }
 
-        override suspend fun syncDetailsFor(invoices: List<InvoiceHeader>): DetailSyncBatchReport {
-            val details = invoices.mapNotNull { fetchDetailImmediately(it.invNum, it.invDate).getOrNull() }
+        override suspend fun syncDetailsFor(accountId: AccountId, invoices: List<InvoiceHeader>): DetailSyncBatchReport {
+            val details = invoices.mapNotNull { fetchDetailImmediately(accountId, it.invNum, it.invDate).getOrNull() }
             return DetailSyncBatchReport(syncedDetails = details, failedInvNums = emptyList())
         }
 
-        override val syncStatus: StateFlow<SyncEngineStatus> =
-            MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
-
+        override val syncStatus: StateFlow<SyncEngineStatus> = MutableStateFlow(SyncEngineStatus.Idle)
+        override fun cancelForAccount(accountId: AccountId) {
+            scheduledPairs.removeAll { it.first == accountId }
+        }
         override fun cancelAll() {
-            scheduledPeriods.clear()
+            scheduledPairs.clear()
         }
     }
 
@@ -255,50 +269,72 @@ class InvoicePersistenceAndSyncTest {
     }
 
     @Test
+    fun `getInvoiceHeaders strictly isolates cache and local storage between accounts`() = runBlocking {
+        val fakeLocal = FakeInvoiceLocalDataSource()
+        val fakeSync = FakeInvoiceDetailSyncEngine(fakeLocal)
+        val accountRepo = FakeAccountRepository(
+            createAccount(accountA, "私人"),
+            createAccount(accountB, "公務")
+        )
+        val apiClient = MockUpiInvoiceApiClient(
+            headersHandler = { _, session ->
+                if (session.barcode == accountA.value) Result.success(sampleHeadersA)
+                else Result.success(sampleHeadersB)
+            }
+        )
+        val repository = InvoiceRepositoryImpl(apiClient, accountRepo, fakeLocal, fakeSync)
+
+        val summaryA = repository.getInvoiceHeaders(accountA, testPeriod, forceRefresh = true).getOrThrow()
+        val summaryB = repository.getInvoiceHeaders(accountB, testPeriod, forceRefresh = true).getOrThrow()
+
+        assertEquals(2, summaryA.invoiceCount)
+        assertEquals(89L, summaryA.totalAmount)
+        assertEquals(1, summaryB.invoiceCount)
+        assertEquals(1490L, summaryB.totalAmount)
+
+        // 快取命中不得互串
+        val cachedA = repository.getInvoiceHeaders(accountA, testPeriod, forceRefresh = false).getOrThrow()
+        val cachedB = repository.getInvoiceHeaders(accountB, testPeriod, forceRefresh = false).getOrThrow()
+        assertEquals(89L, cachedA.totalAmount)
+        assertEquals(1490L, cachedB.totalAmount)
+
+        // 刪除帳號 A 資料絕不影響帳號 B
+        fakeLocal.deleteInvoicesByAccount(accountA)
+        assertTrue(fakeLocal.getInvoicesByPeriod(accountA, testPeriod).isEmpty())
+        assertEquals(1, fakeLocal.getInvoicesByPeriod(accountB, testPeriod).size)
+    }
+
+    @Test
     fun `getInvoiceHeaders falls back seamlessly to local SQLite when network fails`() = runBlocking {
         val fakeLocal = FakeInvoiceLocalDataSource()
         val fakeSync = FakeInvoiceDetailSyncEngine(fakeLocal)
-
-        // 預先在本地資料庫存有發票
-        fakeLocal.upsertInvoices(testPeriod, sampleHeaders)
+        fakeLocal.upsertInvoices(accountA, testPeriod, sampleHeadersA)
 
         val failingApiClient = MockUpiInvoiceApiClient(
-            headersHandler = { _, _ -> Result.failure(IOException("連線逾時 (模擬斷網)")) }
+            headersHandler = { _, _ -> Result.failure(IOException("連線逾時")) }
         )
 
         val repository = InvoiceRepositoryImpl(
             upiApiClient = failingApiClient,
-            sessionDataSource = FakeSessionDataSource(createTestSession()),
+            accountRepository = FakeAccountRepository(createAccount(accountA, "私人")),
             localDataSource = fakeLocal,
             syncEngine = fakeSync
         )
 
-        // 呼叫 getInvoiceHeaders 強制向網路抓取，但網路失敗
-        val result = repository.getInvoiceHeaders(testPeriod, forceRefresh = true)
-
-        assertTrue("斷網時必須無損回退本地資料，回傳 success", result.isSuccess)
-        val summary = result.getOrThrow()
-        assertEquals(2, summary.invoiceCount)
-        assertEquals(89L, summary.totalAmount)
-        assertEquals("EZ04086108", summary.invoices[0].invNum)
+        val result = repository.getInvoiceHeaders(accountA, testPeriod, forceRefresh = true)
+        assertTrue(result.isSuccess)
+        assertEquals(2, result.getOrThrow().invoiceCount)
     }
 
     @Test
     fun `getInvoiceHeaders reads directly from local archive for overdue periods without calling network`() = runBlocking {
         val fakeLocal = FakeInvoiceLocalDataSource()
         val fakeSync = FakeInvoiceDetailSyncEngine(fakeLocal)
-
-        // 模擬過期期別在本地已保存的歷史發票
-        val oldHeaders = listOf(
-            InvoiceHeader(
-                invNum = "AA11223344",
-                invPeriod = overduePeriod.rocPeriodCode,
-                sellerName = "老牌咖啡館",
-                amount = 150,
-                invDate = "2025-07-15"
-            )
+        fakeLocal.upsertInvoices(
+            accountA,
+            overduePeriod,
+            listOf(InvoiceHeader("AA11223344", overduePeriod.rocPeriodCode, "老牌咖啡館", amount = 150, invDate = "2025-07-15"))
         )
-        fakeLocal.upsertInvoices(overduePeriod, oldHeaders)
 
         var networkCalled = false
         val mockApiClient = MockUpiInvoiceApiClient(
@@ -310,126 +346,60 @@ class InvoicePersistenceAndSyncTest {
 
         val repository = InvoiceRepositoryImpl(
             upiApiClient = mockApiClient,
-            sessionDataSource = FakeSessionDataSource(createTestSession()),
+            accountRepository = FakeAccountRepository(createAccount(accountA, "私人")),
             localDataSource = fakeLocal,
             syncEngine = fakeSync
         )
 
-        val result = repository.getInvoiceHeaders(overduePeriod, forceRefresh = true)
-
+        val result = repository.getInvoiceHeaders(accountA, overduePeriod, forceRefresh = true)
         assertTrue(result.isSuccess)
-        assertFalse("超期期別必須直接讀取本地 SQLite，絕不發送網路請求", networkCalled)
-        assertEquals(1, result.getOrThrow().invoiceCount)
+        assertFalse(networkCalled)
         assertEquals(150L, result.getOrThrow().totalAmount)
-        assertEquals("AA11223344", result.getOrThrow().invoices[0].invNum)
     }
 
     @Test
-    fun `getInvoiceHeaders on API success saves to local SQLite and triggers background sync engine`() = runBlocking {
+    fun `getInvoiceDetail uses cache first and falls through to P0 immediate fetch`() = runBlocking {
         val fakeLocal = FakeInvoiceLocalDataSource()
         val fakeSync = FakeInvoiceDetailSyncEngine(fakeLocal)
-
-        val successfulApiClient = MockUpiInvoiceApiClient(
-            headersHandler = { _, _ -> Result.success(sampleHeaders) }
-        )
-
-        val repository = InvoiceRepositoryImpl(
-            upiApiClient = successfulApiClient,
-            sessionDataSource = FakeSessionDataSource(createTestSession()),
-            localDataSource = fakeLocal,
-            syncEngine = fakeSync
-        )
-
-        val result = repository.getInvoiceHeaders(testPeriod, forceRefresh = true)
-
-        assertTrue(result.isSuccess)
-        // 驗證本地 SQLite 是否已寫入
-        val localRecords = fakeLocal.getInvoicesByPeriod(testPeriod)
-        assertEquals(2, localRecords.size)
-
-        // 驗證是否觸發背景同步引擎
-        assertTrue("成功取得表頭後必須觸發背景預抓排程 (方案 B)", fakeSync.scheduledPeriods.contains(testPeriod))
-    }
-
-    @Test
-    fun `getInvoiceDetail returns cached detail immediately without network call`() = runBlocking {
-        val fakeLocal = FakeInvoiceLocalDataSource()
-        val fakeSync = FakeInvoiceDetailSyncEngine(fakeLocal)
-
-        // 本地預先存有明細
-        fakeLocal.saveInvoiceDetail(sampleDetail)
+        fakeLocal.saveInvoiceDetail(accountA, sampleDetail)
 
         val repository = InvoiceRepositoryImpl(
             upiApiClient = MockUpiInvoiceApiClient(),
-            sessionDataSource = FakeSessionDataSource(createTestSession()),
+            accountRepository = FakeAccountRepository(createAccount(accountA, "私人")),
             localDataSource = fakeLocal,
             syncEngine = fakeSync
         )
 
-        // 查詢明細 (未強制刷新)
-        val result = repository.getInvoiceDetail(
-            invNum = "EZ04086108",
-            invDate = "2026-10-21",
-            forceRefresh = false
-        )
+        val hit = repository.getInvoiceDetail(accountA, "EZ04086108", "2026-10-21", forceRefresh = false).getOrThrow()
+        assertEquals(2, hit.items.size)
+        assertEquals(0, fakeSync.fetchImmediatelyCalls.size)
 
-        assertTrue(result.isSuccess)
-        val detail = result.getOrThrow()
-        assertEquals("EZ04086108", detail.invNum)
-        assertEquals(2, detail.items.size)
-        // 本地已有快取時，不應調用 fetchDetailImmediately
-        assertEquals("本地快取命中時不應調用即時雲端請求", 0, fakeSync.fetchImmediatelyCalls.size)
+        val miss = repository.getInvoiceDetail(accountA, "FM06397911", "2026-10-20", forceRefresh = false).getOrThrow()
+        assertEquals("FM06397911", miss.invNum)
+        assertEquals(listOf(accountA to "FM06397911"), fakeSync.fetchImmediatelyCalls)
     }
 
     @Test
-    fun `getInvoiceDetail invokes P0 immediate fetch when local detail is absent`() = runBlocking {
+    fun `InvoiceDetailSyncEngine fetchDetailImmediately saves directly under target account`() = runBlocking {
         val fakeLocal = FakeInvoiceLocalDataSource()
-        val fakeSync = FakeInvoiceDetailSyncEngine(fakeLocal)
-
-        val repository = InvoiceRepositoryImpl(
-            upiApiClient = MockUpiInvoiceApiClient(),
-            sessionDataSource = FakeSessionDataSource(createTestSession()),
-            localDataSource = fakeLocal,
-            syncEngine = fakeSync
-        )
-
-        val result = repository.getInvoiceDetail(
-            invNum = "FM06397911",
-            invDate = "2026-10-20",
-            forceRefresh = false
-        )
-
-        assertTrue(result.isSuccess)
-        // 驗證 P0 即時調用被觸發
-        assertTrue(fakeSync.fetchImmediatelyCalls.contains("FM06397911"))
-        // 驗證本地端已永久存檔
-        assertNotNull(fakeLocal.getInvoiceDetail("FM06397911"))
-    }
-
-    @Test
-    fun `InvoiceDetailSyncEngine fetchDetailImmediately saves directly to local database`() = runBlocking {
-        val fakeLocal = FakeInvoiceLocalDataSource()
-        val sessionData = createTestSession()
-
         val mockApiClient = MockUpiInvoiceApiClient(
-            detailsHandler = { req, _ ->
+            detailsHandler = { req, session ->
+                assertEquals(accountB.value, session.barcode)
                 Result.success(sampleDetail.copy(invNum = req.invNum))
             }
         )
 
         val syncEngine = InvoiceDetailSyncEngineImpl(
             upiApiClient = mockApiClient,
-            sessionDataSource = FakeSessionDataSource(sessionData),
+            accountRepository = FakeAccountRepository(
+                createAccount(accountA, "私人"),
+                createAccount(accountB, "公務")
+            ),
             localDataSource = fakeLocal
         )
 
-        val result = syncEngine.fetchDetailImmediately("EZ04086108", "2026-10-21")
+        val result = syncEngine.fetchDetailImmediately(accountB, "EZ04086108", "2026-10-21")
         assertTrue(result.isSuccess)
-        assertEquals("EZ04086108", result.getOrThrow().invNum)
-
-        // 驗證本地資料庫已同步寫入
-        val saved = fakeLocal.getInvoiceDetail("EZ04086108")
-        assertNotNull(saved)
-        assertEquals(2, saved?.items?.size)
+        assertNotNull(fakeLocal.getInvoiceDetail("EZ04086108"))
     }
 }

@@ -14,15 +14,16 @@ import com.receiptmgr.app.data.network.UiaHttpExecutor
 import com.receiptmgr.app.data.network.UiaWinningNumberApiClient
 import com.receiptmgr.app.data.network.UpiInvoiceApiClient
 import com.receiptmgr.app.data.notification.AndroidSystemNotifier
-import com.receiptmgr.app.data.repository.AuthRepositoryImpl
+import com.receiptmgr.app.data.repository.AccountRepositoryImpl
 import com.receiptmgr.app.data.repository.AutoSyncRepositoryImpl
 import com.receiptmgr.app.data.repository.ExportRecordRepositoryImpl
 import com.receiptmgr.app.data.repository.InvoiceRepositoryImpl
 import com.receiptmgr.app.data.repository.SettingsRepositoryImpl
 import com.receiptmgr.app.data.repository.WinningNumberRepositoryImpl
+import com.receiptmgr.app.data.storage.AccountVaultDataSource
 import com.receiptmgr.app.data.storage.ApiLogManager
 import com.receiptmgr.app.data.storage.AutoSyncDataStore
-import com.receiptmgr.app.data.storage.EncryptedSessionDataSource
+import com.receiptmgr.app.data.storage.EncryptedAccountVaultDataSource
 import com.receiptmgr.app.data.storage.ExportRecordLocalDataSource
 import com.receiptmgr.app.data.storage.ExportRecordLocalDataSourceImpl
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
@@ -35,7 +36,10 @@ import com.receiptmgr.app.data.storage.db.InvoiceDatabaseHelper
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngineImpl
 import com.receiptmgr.app.data.worker.WorkManagerAutoSyncScheduler
-import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.barcode.BarcodeEncoder
+import com.receiptmgr.app.domain.barcode.code39.Code39Encoder
+import com.receiptmgr.app.domain.model.auth.AccountRemovalMode
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.AutoSyncRepository
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
@@ -47,8 +51,6 @@ import com.receiptmgr.app.domain.service.InvoiceBackupService
 import com.receiptmgr.app.domain.service.InvoiceExportService
 import com.receiptmgr.app.domain.service.ReceiptTransport
 import com.receiptmgr.app.domain.service.SystemNotifier
-import com.receiptmgr.app.domain.barcode.BarcodeEncoder
-import com.receiptmgr.app.domain.barcode.code39.Code39Encoder
 import com.receiptmgr.app.domain.widget.CarrierWidgetRefresher
 import com.receiptmgr.app.domain.widget.GetCarrierWidgetSnapshotUseCase
 import com.receiptmgr.app.presentation.notification.NotificationController
@@ -60,7 +62,7 @@ interface AppContainer {
     val apiLogManager: ApiLogManager
     val notificationController: NotificationController
     val settingsDataStore: SettingsDataStore
-    val encryptedSessionDataSource: EncryptedSessionDataSource
+    val accountVaultDataSource: AccountVaultDataSource
     val invoiceDatabaseHelper: InvoiceDatabaseHelper
     val invoiceLocalDataSource: InvoiceLocalDataSource
     val invoiceDetailSyncEngine: InvoiceDetailSyncEngine
@@ -71,7 +73,7 @@ interface AppContainer {
     val uiaAuthApiClient: UiaAuthApiClient
     val uiaWinningNumberApiClient: UiaWinningNumberApiClient
     val winningNumberLocalDataSource: WinningNumberLocalDataSource
-    val authRepository: AuthRepository
+    val accountRepository: AccountRepository
     val winningNumberRepository: WinningNumberRepository
     val settingsRepository: SettingsRepository
     val upiJwtPacketCodec: UpiJwtPacketCodec
@@ -110,8 +112,8 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         SettingsDataStore(context)
     }
 
-    override val encryptedSessionDataSource: EncryptedSessionDataSource by lazy {
-        EncryptedSessionDataSource(context)
+    override val accountVaultDataSource: AccountVaultDataSource by lazy {
+        EncryptedAccountVaultDataSource(context)
     }
 
     override val invoiceDatabaseHelper: InvoiceDatabaseHelper by lazy {
@@ -125,7 +127,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val invoiceDetailSyncEngine: InvoiceDetailSyncEngine by lazy {
         InvoiceDetailSyncEngineImpl(
             upiApiClient = upiInvoiceApiClient,
-            sessionDataSource = encryptedSessionDataSource,
+            accountRepository = accountRepository,
             localDataSource = invoiceLocalDataSource
         )
     }
@@ -175,7 +177,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
 
     override val getCarrierWidgetSnapshotUseCase: GetCarrierWidgetSnapshotUseCase by lazy {
         GetCarrierWidgetSnapshotUseCase(
-            sessionDataSource = encryptedSessionDataSource,
+            accountRepository = accountRepository,
             barcodeEncoder = barcodeEncoder
         )
     }
@@ -184,11 +186,18 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         BarcodeBitmapRenderer()
     }
 
-    override val authRepository: AuthRepository by lazy {
-        AuthRepositoryImpl(
+    override val accountRepository: AccountRepository by lazy {
+        AccountRepositoryImpl(
             apiClient = uiaAuthApiClient,
-            sessionDataSource = encryptedSessionDataSource,
-            widgetRefresher = carrierWidgetRefresher
+            vaultDataSource = accountVaultDataSource,
+            widgetRefresher = carrierWidgetRefresher,
+            onAccountRemoved = { removedId, mode ->
+                invoiceRepository.clearCacheForAccount(removedId)
+                if (mode == AccountRemovalMode.CREDENTIALS_AND_INVOICES) {
+                    invoiceLocalDataSource.deleteInvoicesByAccount(removedId)
+                    exportRecordRepository.reload()
+                }
+            }
         )
     }
 
@@ -196,7 +205,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         WinningNumberRepositoryImpl(
             apiClient = uiaWinningNumberApiClient,
             localDataSource = winningNumberLocalDataSource,
-            authRepository = authRepository
+            accountRepository = accountRepository
         )
     }
 
@@ -218,7 +227,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val invoiceRepository: InvoiceRepository by lazy {
         InvoiceRepositoryImpl(
             upiApiClient = upiInvoiceApiClient,
-            sessionDataSource = encryptedSessionDataSource,
+            accountRepository = accountRepository,
             localDataSource = invoiceLocalDataSource,
             syncEngine = invoiceDetailSyncEngine
         )
@@ -268,6 +277,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         DefaultInvoiceBackupService(
             context = context,
             invoiceLocalDataSource = invoiceLocalDataSource,
+            accountRepository = accountRepository,
             exportRecordRepository = exportRecordRepository,
             invoiceRepository = invoiceRepository,
             appVersionProvider = { deviceEnvironmentProvider.getHostAppVersion() }
@@ -277,7 +287,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val dailyInvoiceAutoSyncOrchestrator: DailyInvoiceAutoSyncOrchestrator by lazy {
         DailyInvoiceAutoSyncOrchestrator(
             autoSyncRepository = autoSyncRepository,
-            sessionDataSource = encryptedSessionDataSource,
+            accountRepository = accountRepository,
             invoiceRepository = invoiceRepository,
             detailSyncEngine = invoiceDetailSyncEngine,
             exportRecordRepository = exportRecordRepository,

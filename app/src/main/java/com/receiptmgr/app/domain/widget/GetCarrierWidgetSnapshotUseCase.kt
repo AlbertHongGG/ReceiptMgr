@@ -1,19 +1,20 @@
 package com.receiptmgr.app.domain.widget
 
-import com.receiptmgr.app.data.storage.SessionDataSource
 import com.receiptmgr.app.domain.barcode.BarcodeEncoder
+import com.receiptmgr.app.domain.repository.AccountRepository
 
 /**
- * 讀取本地會話並投影為桌面小工具展示狀態之 UseCase。
- * 只要本地存在合法載具條碼即回傳 [CarrierWidgetSnapshot.Ready]，不受帳號會話是否過期影響。
+ * 讀取系統指定之「主帳號」並投影為桌面小工具展示狀態。
+ * 只要主帳號存在合法載具條碼即回傳 [CarrierWidgetSnapshot.Ready]，不受前台切換檢視帳號或憑證過期影響。
  */
 class GetCarrierWidgetSnapshotUseCase(
-    private val sessionDataSource: SessionDataSource,
+    private val accountRepository: AccountRepository,
     private val barcodeEncoder: BarcodeEncoder
 ) {
     suspend operator fun invoke(): CarrierWidgetSnapshot {
-        val session = sessionDataSource.getSession() ?: return CarrierWidgetSnapshot.Unauthenticated
-        val normalizedBarcode = session.barcode.trim().uppercase()
+        val primaryAccount = accountRepository.getPrimaryAccount()
+            ?: return CarrierWidgetSnapshot.Unauthenticated
+        val normalizedBarcode = primaryAccount.barcode.trim().uppercase()
         if (normalizedBarcode.isBlank() || !barcodeEncoder.isValid(normalizedBarcode)) {
             return CarrierWidgetSnapshot.Unauthenticated
         }

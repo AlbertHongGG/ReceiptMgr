@@ -2,6 +2,7 @@ package com.receiptmgr.app.data.export
 
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
 import com.receiptmgr.app.data.sync.InvoiceDetailSyncEngine
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.export.ExportTarget
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.EquityTrackerPayloadMapper
@@ -33,11 +34,12 @@ class DefaultInvoiceExportService(
     }
 
     override suspend fun exportToEquityTracker(
+        accountId: AccountId,
         header: InvoiceHeader,
         exportMode: ExportMode
     ): ExportItemOutcome {
         val resolvedDetail = invoiceLocalDataSource.getInvoiceDetail(header.invNum)
-            ?: detailSyncEngine?.fetchDetailImmediately(header.invNum, header.invDate)?.getOrNull()
+            ?: detailSyncEngine?.fetchDetailImmediately(accountId, header.invNum, header.invDate)?.getOrNull()
             ?: InvoiceDetail(
                 invNum = header.invNum,
                 invPeriod = header.invPeriod,

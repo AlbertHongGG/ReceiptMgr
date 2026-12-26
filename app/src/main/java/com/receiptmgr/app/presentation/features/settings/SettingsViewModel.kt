@@ -6,12 +6,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.receiptmgr.app.data.device.BatteryOptimizationHelper
 import com.receiptmgr.app.data.device.DeviceEnvironmentProvider
-import com.receiptmgr.app.domain.model.auth.SessionState
+import com.receiptmgr.app.domain.model.auth.AccountRegistryState
 import com.receiptmgr.app.domain.model.autosync.AutoSyncConfig
 import com.receiptmgr.app.domain.model.autosync.AutoSyncRunRecord
 import com.receiptmgr.app.domain.model.backup.BackupImportPreview
 import com.receiptmgr.app.domain.model.backup.LocalBackupStats
-import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.AutoSyncRepository
 import com.receiptmgr.app.domain.repository.SettingsRepository
 import com.receiptmgr.app.domain.service.AutoSyncScheduler
@@ -26,8 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.io.OutputStream
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 data class SettingsUiState(
     val deviceUuid: String = "",
@@ -41,7 +39,7 @@ data class SettingsUiState(
 )
 
 class SettingsViewModel(
-    private val authRepository: AuthRepository,
+    private val accountRepository: AccountRepository,
     private val settingsRepository: SettingsRepository,
     private val autoSyncRepository: AutoSyncRepository,
     private val autoSyncScheduler: AutoSyncScheduler,
@@ -50,12 +48,8 @@ class SettingsViewModel(
     private val batteryOptimizationHelper: BatteryOptimizationHelper
 ) : ViewModel() {
 
-    private companion object {
-        val BASELINE_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.BASIC_ISO_DATE
-    }
-
-    val sessionState: StateFlow<SessionState> = authRepository.sessionState
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SessionState.Unauthenticated)
+    val accountsState: StateFlow<AccountRegistryState> = accountRepository.accountsState
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccountRegistryState.Uninitialized)
 
     val apiLoggingFlow: StateFlow<Boolean> = settingsRepository.apiLoggingEnabledFlow
     val notificationLoggingFlow: StateFlow<Boolean> = settingsRepository.notificationLoggingEnabledFlow
@@ -175,17 +169,12 @@ class SettingsViewModel(
     fun setAutoSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             val current = autoSyncRepository.getCurrentConfig()
-            val updated = if (enabled) {
-                val baseline = current.baselineDate ?: LocalDate.now().format(BASELINE_DATE_FORMATTER)
-                current.copy(enabled = true, baselineDate = baseline)
-            } else {
-                current.copy(enabled = false)
-            }
+            val updated = current.copy(enabled = enabled)
 
             autoSyncRepository.updateConfig(updated)
             if (updated.enabled) {
                 autoSyncScheduler.scheduleDaily(updated)
-                NotificationController.showSuccess("已啟用每日 ${updated.formattedTime} 自動備份與記帳")
+                NotificationController.showSuccess("已啟用每日 ${updated.formattedTime} 多帳號自動備份與記帳")
             } else {
                 autoSyncScheduler.cancelDaily()
                 NotificationController.showInfo("已關閉每日自動備份與記帳")
@@ -207,7 +196,7 @@ class SettingsViewModel(
 
     fun triggerManualAutoSync() {
         autoSyncScheduler.triggerImmediate()
-        NotificationController.showInfo("已於背景啟動發票同步與匯入檢查")
+        NotificationController.showInfo("已於背景啟動多帳號發票同步與匯入檢查")
     }
 
     fun setApiLogging(enabled: Boolean) {
@@ -221,13 +210,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.setNotificationLoggingEnabled(enabled)
             NotificationController.showInfo(if (enabled) "已啟用通知日誌" else "已關閉通知日誌")
-        }
-    }
-
-    fun clearSession() {
-        viewModelScope.launch {
-            authRepository.clearSession()
-            NotificationController.showSuccess("已清除會話憑證")
         }
     }
 }

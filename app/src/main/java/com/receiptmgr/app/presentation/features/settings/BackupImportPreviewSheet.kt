@@ -47,6 +47,7 @@ fun BackupImportPreviewSheet(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            PreviewMetricRow(label = "涵蓋載具帳號", value = "${preview.accountCount} 組")
             PreviewMetricRow(label = "發票總數", value = "${preview.totalInvoices} 張")
             PreviewMetricRow(label = "含完整明細", value = "${preview.detailedInvoices} 張")
             when {

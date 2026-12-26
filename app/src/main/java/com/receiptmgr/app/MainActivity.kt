@@ -17,7 +17,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,19 +25,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.receiptmgr.app.presentation.features.accounts.AccountManagementScreen
+import com.receiptmgr.app.presentation.features.accounts.AccountManagementViewModel
 import com.receiptmgr.app.presentation.features.home.HomeScreen
 import com.receiptmgr.app.presentation.features.home.HomeViewModel
 import com.receiptmgr.app.presentation.features.invoice.detail.InvoiceDetailScreen
 import com.receiptmgr.app.presentation.features.invoice.detail.InvoiceDetailViewModel
 import com.receiptmgr.app.presentation.features.invoice.list.InvoiceListScreen
 import com.receiptmgr.app.presentation.features.invoice.list.InvoiceListViewModel
+import com.receiptmgr.app.presentation.features.log.ApiLogDetailScreen
+import com.receiptmgr.app.presentation.features.log.ApiLogViewerScreen
+import com.receiptmgr.app.presentation.features.log.SystemNotificationLogScreen
 import com.receiptmgr.app.presentation.features.login.LoginScreen
 import com.receiptmgr.app.presentation.features.login.LoginViewModel
 import com.receiptmgr.app.presentation.features.lottery.WinningNumbersScreen
 import com.receiptmgr.app.presentation.features.lottery.WinningNumbersViewModel
-import com.receiptmgr.app.presentation.features.log.ApiLogDetailScreen
-import com.receiptmgr.app.presentation.features.log.ApiLogViewerScreen
-import com.receiptmgr.app.presentation.features.log.SystemNotificationLogScreen
 import com.receiptmgr.app.presentation.features.settings.SettingsScreen
 import com.receiptmgr.app.presentation.features.settings.SettingsViewModel
 import com.receiptmgr.app.presentation.features.splash.SplashScreen
@@ -90,14 +91,14 @@ class MainActivity : ComponentActivity() {
                                 val navState by mainViewModel.uiState.collectAsState()
 
                                 val homeViewModel = remember {
-                                    HomeViewModel(appContainer.authRepository)
+                                    HomeViewModel(appContainer.accountRepository)
                                 }
-                                val loginViewModel = remember {
-                                    LoginViewModel(appContainer.authRepository, appContainer.deviceEnvironmentProvider)
+                                val accountManagementViewModel = remember {
+                                    AccountManagementViewModel(appContainer.accountRepository)
                                 }
                                 val settingsViewModel = remember {
                                     SettingsViewModel(
-                                        authRepository = appContainer.authRepository,
+                                        accountRepository = appContainer.accountRepository,
                                         settingsRepository = appContainer.settingsRepository,
                                         autoSyncRepository = appContainer.autoSyncRepository,
                                         autoSyncScheduler = appContainer.autoSyncScheduler,
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val invoiceListViewModel = remember {
                                     InvoiceListViewModel(
+                                        accountRepository = appContainer.accountRepository,
                                         invoiceRepository = appContainer.invoiceRepository,
                                         invoiceExportService = appContainer.invoiceExportService,
                                         exportRecordRepository = appContainer.exportRecordRepository
@@ -116,7 +118,7 @@ class MainActivity : ComponentActivity() {
                                 val winningNumbersViewModel = remember {
                                     WinningNumbersViewModel(
                                         winningNumberRepository = appContainer.winningNumberRepository,
-                                        authRepository = appContainer.authRepository
+                                        accountRepository = appContainer.accountRepository
                                     )
                                 }
 
@@ -130,7 +132,18 @@ class MainActivity : ComponentActivity() {
                                             HomeScreen(viewModel = homeViewModel)
                                         }
                                         is AppRoute.Login -> {
+                                            // 依路由模式隔離表單生命週期，避免新增／重登狀態殘留
+                                            val loginViewModel = remember(route) {
+                                                LoginViewModel(
+                                                    mode = route.mode,
+                                                    accountRepository = appContainer.accountRepository,
+                                                    deviceEnvironmentProvider = appContainer.deviceEnvironmentProvider
+                                                )
+                                            }
                                             LoginScreen(viewModel = loginViewModel)
+                                        }
+                                        is AppRoute.AccountManagement -> {
+                                            AccountManagementScreen(viewModel = accountManagementViewModel)
                                         }
                                         is AppRoute.Settings -> {
                                             SettingsScreen(viewModel = settingsViewModel)
@@ -148,8 +161,9 @@ class MainActivity : ComponentActivity() {
                                             InvoiceListScreen(viewModel = invoiceListViewModel)
                                         }
                                         is AppRoute.InvoiceDetail -> {
-                                            val invoiceDetailViewModel = remember(route.invNum, route.invDate) {
+                                            val invoiceDetailViewModel = remember(route.accountId, route.invNum, route.invDate) {
                                                 InvoiceDetailViewModel(
+                                                    accountId = route.accountId,
                                                     invNum = route.invNum,
                                                     invDate = route.invDate,
                                                     invoiceRepository = appContainer.invoiceRepository,

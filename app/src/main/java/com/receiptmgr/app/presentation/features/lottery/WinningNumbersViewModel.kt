@@ -2,10 +2,10 @@ package com.receiptmgr.app.presentation.features.lottery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.receiptmgr.app.domain.model.auth.SessionState
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchOutcome
-import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.WinningNumberRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -15,21 +15,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
  * 中獎號碼視圖模型 (WinningNumbersViewModel)。
- * 職責：
- * 1. 管理單一雙月期別狀態機（預設落於最新已開獎期別，切換即取消前序任務）。
- * 2. 響應式訂閱 AuthRepository.sessionState：當憑證重新登入恢復有效時自動重載當前期別。
- * 3. 在 Dispatchers.Default 映射為不可變 [WinningNumbersUiState]。
+ * 直接以當前活躍帳號查詢共用開獎資料庫；當切換帳號或當前帳號重登恢復有效時自動重載當前期別。
  */
 class WinningNumbersViewModel(
     private val winningNumberRepository: WinningNumberRepository,
-    private val authRepository: AuthRepository,
+    private val accountRepository: AccountRepository,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val externalScope: CoroutineScope? = null,
     private val currentPeriodProvider: () -> BillingPeriod = { BillingPeriod.current(BillingPeriod.TAIPEI_ZONE) },
@@ -45,8 +43,15 @@ class WinningNumbersViewModel(
         data class Failed(val message: String) : LoadState
     }
 
+    private data class ActiveAuthSnapshot(
+        val initialized: Boolean,
+        val accountId: AccountId?,
+        val isValid: Boolean
+    )
+
     private val currentPeriod = MutableStateFlow(initialPeriod)
     private val loadState = MutableStateFlow<LoadState>(LoadState.Loading)
+    private var currentActiveAccountId: AccountId? = null
     private var loadJob: Job? = null
 
     val uiState: StateFlow<WinningNumbersUiState> = combine(
@@ -92,22 +97,37 @@ class WinningNumbersViewModel(
         )
 
     init {
-        loadPeriod(initialPeriod)
-        observeAuthRecovery()
+        observeActiveAccount()
     }
 
-    private fun observeAuthRecovery() {
-        var lastWasAuthenticated = authRepository.sessionState.value is SessionState.Authenticated
+    private fun observeActiveAccount() {
+        var hasLoadedOnce = false
+        var previousSnapshot: ActiveAuthSnapshot? = null
+
         scope.launch {
-            authRepository.sessionState
-                .drop(1)
-                .collect { session ->
-                    val isAuthenticated = session is SessionState.Authenticated
+            accountRepository.accountsState
+                .map { state ->
+                    val active = state.activeAccount
+                    ActiveAuthSnapshot(
+                        initialized = state.isInitialized,
+                        accountId = active?.id,
+                        isValid = active?.isSessionValid == true
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { snapshot ->
+                    if (!snapshot.initialized) return@collect
+                    currentActiveAccountId = snapshot.accountId
+
+                    val switchedAccount = previousSnapshot?.accountId != snapshot.accountId
+                    val recoveredValid = snapshot.isValid && previousSnapshot?.isValid == false
                     val currentOutcome = (loadState.value as? LoadState.Loaded)?.outcome
-                    if (isAuthenticated && (!lastWasAuthenticated || currentOutcome is WinningNumberFetchOutcome.SessionExpired)) {
+
+                    if (!hasLoadedOnce || switchedAccount || recoveredValid || (snapshot.isValid && currentOutcome is WinningNumberFetchOutcome.SessionExpired)) {
+                        hasLoadedOnce = true
                         loadPeriod(currentPeriod.value)
                     }
-                    lastWasAuthenticated = isAuthenticated
+                    previousSnapshot = snapshot
                 }
         }
     }
@@ -126,10 +146,19 @@ class WinningNumbersViewModel(
     fun loadPeriod(period: BillingPeriod) {
         loadJob?.cancel()
         currentPeriod.value = period
+
+        val accountId = currentActiveAccountId
+        if (accountId == null) {
+            loadState.value = LoadState.Loaded(
+                WinningNumberFetchOutcome.SessionExpired("尚未登入任何載具帳號，請先登入")
+            )
+            return
+        }
+
         loadState.value = LoadState.Loading
 
         loadJob = scope.launch {
-            winningNumberRepository.getWinningNumbers(period, forceRefresh = false)
+            winningNumberRepository.getWinningNumbers(accountId = accountId, period = period, forceRefresh = false)
                 .onSuccess { outcome ->
                     loadState.value = LoadState.Loaded(outcome)
                 }

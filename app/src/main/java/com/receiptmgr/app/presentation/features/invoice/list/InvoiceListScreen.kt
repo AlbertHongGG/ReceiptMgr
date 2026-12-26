@@ -111,9 +111,16 @@ fun InvoiceListScreen(
     val navigator = LocalCupertinoNavigator.current
     val tokens = rememberInvoiceListTokens(isDark = isSystemInDarkTheme())
 
-    val onNavigateToDetail = remember(navigator) {
+    val onNavigateToDetail = remember(navigator, uiState.activeAccountId) {
         { invNum: String, invDate: String ->
-            navigator.push(AppRoute.InvoiceDetail(invNum = invNum, invDate = invDate))
+            val accountId = uiState.activeAccountId ?: return@remember
+            navigator.push(
+                AppRoute.InvoiceDetail(
+                    accountId = accountId,
+                    invNum = invNum,
+                    invDate = invDate
+                )
+            )
         }
     }
     val onExportInvoice = remember(viewModel) {

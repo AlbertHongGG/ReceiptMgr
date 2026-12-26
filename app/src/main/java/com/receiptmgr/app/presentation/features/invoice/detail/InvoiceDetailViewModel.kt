@@ -2,6 +2,7 @@ package com.receiptmgr.app.presentation.features.invoice.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
@@ -23,6 +24,7 @@ data class InvoiceDetailUiState(
 )
 
 class InvoiceDetailViewModel(
+    private val accountId: AccountId,
     private val invNum: String,
     private val invDate: String,
     private val invoiceRepository: InvoiceRepository,
@@ -46,7 +48,12 @@ class InvoiceDetailViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
-            invoiceRepository.getInvoiceDetail(invNum = invNum, invDate = invDate, forceRefresh = forceRefresh)
+            invoiceRepository.getInvoiceDetail(
+                accountId = accountId,
+                invNum = invNum,
+                invDate = invDate,
+                forceRefresh = forceRefresh
+            )
                 .onSuccess { detail ->
                     _uiState.update {
                         it.copy(
@@ -67,9 +74,6 @@ class InvoiceDetailViewModel(
         }
     }
 
-    /**
-     * 匯出發票資料至 EquityTracker 進行自動記帳。
-     */
     fun exportToEquityTracker() {
         val detail = _uiState.value.detail ?: return
         viewModelScope.launch {

@@ -1,5 +1,12 @@
 package com.receiptmgr.app.presentation.features.invoice.list
 
+import com.receiptmgr.app.domain.model.auth.AccountId
+import com.receiptmgr.app.domain.model.auth.AccountRegistryState
+import com.receiptmgr.app.domain.model.auth.AccountRemovalMode
+import com.receiptmgr.app.domain.model.auth.CarrierAccount
+import com.receiptmgr.app.domain.model.auth.LoginCommand
+import com.receiptmgr.app.domain.model.auth.SessionCredentials
+import com.receiptmgr.app.domain.model.auth.SessionPayload
 import com.receiptmgr.app.domain.model.export.ExportTarget
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
@@ -8,6 +15,7 @@ import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.model.invoice.InvoiceHeader
 import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
 import com.receiptmgr.app.domain.service.InvoiceExportService
@@ -28,22 +36,69 @@ import org.junit.Test
 
 class InvoiceListViewModelTest {
 
+    private val accountA = AccountId.from("/AAA1111")
+    private val accountB = AccountId.from("/BBB2222")
+
+    private fun makeAccount(id: AccountId, alias: String) = CarrierAccount(
+        id = id,
+        alias = alias,
+        credentials = SessionCredentials(
+            account = "0912345678",
+            payload = SessionPayload(carrierCode = id.value, ssMe = "ssme", liat = System.currentTimeMillis() / 1000L),
+            rawPayloadJson = "{}"
+        ),
+        autoSyncBaselineDate = "20261101"
+    )
+
+    private class FakeAccountRepository(accounts: List<CarrierAccount>) : AccountRepository {
+        private val _state = MutableStateFlow(
+            AccountRegistryState(
+                accounts = accounts,
+                activeAccountId = accounts.firstOrNull()?.id,
+                primaryAccountId = accounts.firstOrNull()?.id,
+                isInitialized = true
+            )
+        )
+        override val accountsState: StateFlow<AccountRegistryState> = _state.asStateFlow()
+        override suspend fun getState(): AccountRegistryState = _state.value
+        override suspend fun getAccount(accountId: AccountId): CarrierAccount? = _state.value.find(accountId)
+        override suspend fun getActiveAccount(): CarrierAccount? = _state.value.activeAccount
+        override suspend fun getPrimaryAccount(): CarrierAccount? = _state.value.primaryAccount
+        override suspend fun login(command: LoginCommand, alias: String?): Result<CarrierAccount> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun switchActiveAccount(accountId: AccountId) {
+            _state.value = _state.value.switchActive(accountId)
+        }
+        override suspend fun setPrimaryAccount(accountId: AccountId) {}
+        override suspend fun updateAlias(accountId: AccountId, alias: String) {}
+        override suspend fun updateAutoSyncSetting(accountId: AccountId, enabled: Boolean, baselineDate: String?) {}
+        override suspend fun markSessionInvalidated(accountId: AccountId) {}
+        override suspend fun removeAccount(accountId: AccountId, mode: AccountRemovalMode) {}
+        override suspend fun <T> withUiaTokenRotation(
+            accountId: AccountId,
+            block: suspend (accessToken: String) -> Result<Pair<T, String?>>
+        ): Result<T> = Result.failure(UnsupportedOperationException())
+    }
+
     private class FakeInvoiceRepository : InvoiceRepository {
-        var handler: suspend (BillingPeriod, Boolean) -> Result<PeriodInvoiceSummary> = { period, _ ->
+        var handler: suspend (AccountId, BillingPeriod, Boolean) -> Result<PeriodInvoiceSummary> = { _, period, _ ->
             Result.success(PeriodInvoiceSummary.fromInvoices(period, emptyList()))
         }
 
         override suspend fun getInvoiceHeaders(
+            accountId: AccountId,
             period: BillingPeriod,
             forceRefresh: Boolean
-        ): Result<PeriodInvoiceSummary> = handler(period, forceRefresh)
+        ): Result<PeriodInvoiceSummary> = handler(accountId, period, forceRefresh)
 
         override suspend fun getInvoiceDetail(
+            accountId: AccountId,
             invNum: String,
             invDate: String,
             forceRefresh: Boolean
         ): Result<InvoiceDetail> = Result.failure(UnsupportedOperationException())
 
+        override fun clearCacheForAccount(accountId: AccountId) = Unit
         override fun clearCache() = Unit
     }
 
@@ -73,6 +128,7 @@ class InvoiceListViewModelTest {
         ): ExportItemOutcome = ExportItemOutcome.Imported(1)
 
         override suspend fun exportToEquityTracker(
+            accountId: AccountId,
             header: InvoiceHeader,
             exportMode: ExportMode
         ): ExportItemOutcome {
@@ -101,6 +157,7 @@ class InvoiceListViewModelTest {
     @Test
     fun `switching period cancels previous slow request and shows loading then content`() = runBlocking {
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val accountRepo = FakeAccountRepository(listOf(makeAccount(accountA, "私人")))
         val invoiceRepo = FakeInvoiceRepository()
         val exportRepo = FakeExportRecordRepository()
         val exportService = FakeInvoiceExportService(exportRepo)
@@ -109,7 +166,7 @@ class InvoiceListViewModelTest {
         val previousPeriod = currentPeriod.previous()
         val slowFirstGate = CompletableDeferred<Unit>()
 
-        invoiceRepo.handler = { period, forceRefresh ->
+        invoiceRepo.handler = { _, period, forceRefresh ->
             assertTrue(forceRefresh)
             if (period == currentPeriod) {
                 slowFirstGate.await()
@@ -130,6 +187,7 @@ class InvoiceListViewModelTest {
         }
 
         val viewModel = InvoiceListViewModel(
+            accountRepository = accountRepo,
             invoiceRepository = invoiceRepo,
             invoiceExportService = exportService,
             exportRecordRepository = exportRepo,
@@ -137,16 +195,13 @@ class InvoiceListViewModelTest {
             externalScope = testScope
         )
 
-        // Initial load is waiting on slowFirstGate -> should be Loading
         assertEquals(InvoiceListContentState.Loading, viewModel.uiState.value.contentState)
 
-        // Switch to previous period immediately
         viewModel.selectPreviousPeriod()
-        val prevState = awaitState(viewModel) {
+        awaitState(viewModel) {
             it.currentPeriod == previousPeriod && it.contentState is InvoiceListContentState.Content
         }
 
-        // Complete slowFirstGate; cancelled job must NOT overwrite previousPeriod state
         slowFirstGate.complete(Unit)
         delay(20)
 
@@ -157,7 +212,6 @@ class InvoiceListViewModelTest {
         assertEquals("BB-22222222", content.summary.items.single().formattedInvNum)
         assertFalse(content.summary.items.single().isExported)
 
-        // Exporting updates UI reactively
         viewModel.exportInvoice("BB22222222")
         val exportedState = awaitState(viewModel) { state ->
             val c = state.contentState as? InvoiceListContentState.Content
@@ -169,15 +223,52 @@ class InvoiceListViewModelTest {
     }
 
     @Test
+    fun `switching active account automatically reloads strictly that account's invoices`() = runBlocking {
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val accountRepo = FakeAccountRepository(
+            listOf(makeAccount(accountA, "私人"), makeAccount(accountB, "公務"))
+        )
+        val invoiceRepo = FakeInvoiceRepository().apply {
+            handler = { accountId, period, _ ->
+                val list = if (accountId == accountA) {
+                    listOf(InvoiceHeader("AA11111111", sellerName = "私人超商", amount = 50, invDate = "2026/11/01"))
+                } else {
+                    listOf(InvoiceHeader("BB22222222", sellerName = "公務高鐵", amount = 1490, invDate = "2026/11/02"))
+                }
+                Result.success(PeriodInvoiceSummary.fromInvoices(period, list))
+            }
+        }
+        val exportRepo = FakeExportRecordRepository()
+        val viewModel = InvoiceListViewModel(
+            accountRepository = accountRepo,
+            invoiceRepository = invoiceRepo,
+            invoiceExportService = FakeInvoiceExportService(exportRepo),
+            exportRecordRepository = exportRepo,
+            defaultDispatcher = Dispatchers.Unconfined,
+            externalScope = testScope
+        )
+
+        val stateA = awaitState(viewModel) { it.activeAccountId == accountA && it.contentState is InvoiceListContentState.Content }
+        assertEquals("AA-11111111", (stateA.contentState as InvoiceListContentState.Content).summary.items.single().formattedInvNum)
+
+        accountRepo.switchActiveAccount(accountB)
+        val stateB = awaitState(viewModel) { it.activeAccountId == accountB && it.contentState is InvoiceListContentState.Content }
+        assertEquals("BB-22222222", (stateB.contentState as InvoiceListContentState.Content).summary.items.single().formattedInvNum)
+
+        testScope.cancel()
+    }
+
+    @Test
     fun `outdated period with empty archive emits Outdated state`() = runBlocking {
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val accountRepo = FakeAccountRepository(listOf(makeAccount(accountA, "私人")))
         val invoiceRepo = FakeInvoiceRepository()
         val exportRepo = FakeExportRecordRepository()
-        val exportService = FakeInvoiceExportService(exportRepo)
 
         val viewModel = InvoiceListViewModel(
+            accountRepository = accountRepo,
             invoiceRepository = invoiceRepo,
-            invoiceExportService = exportService,
+            invoiceExportService = FakeInvoiceExportService(exportRepo),
             exportRecordRepository = exportRepo,
             defaultDispatcher = Dispatchers.Unconfined,
             externalScope = testScope
@@ -195,15 +286,16 @@ class InvoiceListViewModelTest {
     @Test
     fun `failed api request emits Error state`() = runBlocking {
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val accountRepo = FakeAccountRepository(listOf(makeAccount(accountA, "私人")))
         val invoiceRepo = FakeInvoiceRepository().apply {
-            handler = { _, _ -> Result.failure(IllegalStateException("網路異常")) }
+            handler = { _, _, _ -> Result.failure(IllegalStateException("網路異常")) }
         }
         val exportRepo = FakeExportRecordRepository()
-        val exportService = FakeInvoiceExportService(exportRepo)
 
         val viewModel = InvoiceListViewModel(
+            accountRepository = accountRepo,
             invoiceRepository = invoiceRepo,
-            invoiceExportService = exportService,
+            invoiceExportService = FakeInvoiceExportService(exportRepo),
             exportRecordRepository = exportRepo,
             defaultDispatcher = Dispatchers.Unconfined,
             externalScope = testScope

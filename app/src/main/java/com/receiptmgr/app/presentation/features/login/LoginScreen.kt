@@ -2,7 +2,6 @@ package com.receiptmgr.app.presentation.features.login
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -81,15 +80,13 @@ fun LoginScreen(
 
     ImmersiveScaffold {
         Box(modifier = Modifier.fillMaxSize()) {
-            // 可滾動之表單內容 (無多餘外層水平 padding，與其他頁面 SettingsSection 完全齊平)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
             ) {
-                // 頂部大標題（右滑手勢退棧，無上一頁按鈕）
                 PremiumConfigHeader(
-                    title = "帳號授權",
+                    title = if (uiState.isReauthMode) "重新驗證" else "新增載具帳號",
                     subtitle = "UIA PROTOCOL AUTHENTICATION",
                     actions = {
                         IconButton(onClick = { viewModel.resetDefaults() }) {
@@ -111,6 +108,27 @@ fun LoginScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         OutlinedTextField(
+                            value = uiState.alias,
+                            onValueChange = { viewModel.onAliasChange(it) },
+                            label = { Text("帳號別名（選填）", fontSize = 13.sp) },
+                            placeholder = { Text("例如：私人手機、公務機", fontSize = 13.sp) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Badge,
+                                    contentDescription = null,
+                                    tint = AppColors.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AppColors.primary,
+                                unfocusedBorderColor = borderColor
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
                             value = uiState.account,
                             onValueChange = { viewModel.onAccountChange(it) },
                             label = { Text("手機號碼", fontSize = 13.sp) },
@@ -126,7 +144,7 @@ fun LoginScreen(
                                 )
                             },
                             trailingIcon = {
-                                if (uiState.account.isNotEmpty()) {
+                                if (uiState.account.isNotEmpty() && !uiState.isReauthMode) {
                                     IconButton(onClick = { viewModel.onAccountChange("") }) {
                                         Icon(
                                             imageVector = Icons.Outlined.RestartAlt,
@@ -182,16 +200,13 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // 2. 終端硬體指紋與協定參數卡片
-                SettingsSection(
-                    title = "終端協定參數"
-                ) {
+                SettingsSection(title = "終端協定參數") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // 設備唯一識別碼
                         OutlinedTextField(
                             value = uiState.pdid,
                             onValueChange = { },
@@ -226,7 +241,6 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // 展開/收合進階協定參數切換列
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -350,11 +364,9 @@ fun LoginScreen(
                     }
                 }
 
-                // 底部留白，保證滑至最底時，「推播權杖」卡片高於懸浮按鈕 24.dp 以上，絕對零遮擋
                 Spacer(modifier = Modifier.height(140.dp))
             }
 
-            // 正中下方懸浮膠囊操作鈕 (Centered Floating Action Pill)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -401,7 +413,7 @@ fun LoginScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "驗證登入",
+                                text = if (uiState.isReauthMode) "重新驗證登入" else "驗證登入",
                                 color = if (isDark) Color.Black else Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold

@@ -2,14 +2,21 @@ package com.receiptmgr.app
 
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.receiptmgr.app.data.storage.SessionDataSource
 import com.receiptmgr.app.domain.barcode.code39.Code39Encoder
+import com.receiptmgr.app.domain.model.auth.AccountId
+import com.receiptmgr.app.domain.model.auth.AccountRegistryState
+import com.receiptmgr.app.domain.model.auth.AccountRemovalMode
+import com.receiptmgr.app.domain.model.auth.CarrierAccount
+import com.receiptmgr.app.domain.model.auth.LoginCommand
 import com.receiptmgr.app.domain.model.auth.SessionCredentials
 import com.receiptmgr.app.domain.model.auth.SessionPayload
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.widget.CarrierWidgetSnapshot
 import com.receiptmgr.app.domain.widget.GetCarrierWidgetSnapshotUseCase
 import com.receiptmgr.app.presentation.widget.layout.WidgetLayoutSpec
 import com.receiptmgr.app.presentation.widget.layout.WidgetSizeTier
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,87 +25,99 @@ import org.junit.Test
 
 class CarrierWidgetDomainAndLayoutTest {
 
-    private class FakeSessionDataSource(
-        private var currentSession: SessionCredentials? = null
-    ) : SessionDataSource {
-        override suspend fun saveSession(session: SessionCredentials) {
-            currentSession = session
-        }
+    private class FakeAccountRepository(
+        initialPrimary: CarrierAccount? = null,
+        initialActive: CarrierAccount? = initialPrimary
+    ) : AccountRepository {
+        private var primary: CarrierAccount? = initialPrimary
+        private var active: CarrierAccount? = initialActive
 
-        override suspend fun getSession(): SessionCredentials? = currentSession
+        override val accountsState: StateFlow<AccountRegistryState> =
+            MutableStateFlow(AccountRegistryState.Uninitialized)
 
-        override suspend fun clearSession() {
-            currentSession = null
-        }
+        override suspend fun getState(): AccountRegistryState = accountsState.value
+        override suspend fun getAccount(accountId: AccountId): CarrierAccount? =
+            listOfNotNull(primary, active).firstOrNull { it.id == accountId }
+        override suspend fun getActiveAccount(): CarrierAccount? = active
+        override suspend fun getPrimaryAccount(): CarrierAccount? = primary
+        override suspend fun login(command: LoginCommand, alias: String?): Result<CarrierAccount> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun switchActiveAccount(accountId: AccountId) {}
+        override suspend fun setPrimaryAccount(accountId: AccountId) {}
+        override suspend fun updateAlias(accountId: AccountId, alias: String) {}
+        override suspend fun updateAutoSyncSetting(accountId: AccountId, enabled: Boolean, baselineDate: String?) {}
+        override suspend fun markSessionInvalidated(accountId: AccountId) {}
+        override suspend fun removeAccount(accountId: AccountId, mode: AccountRemovalMode) {}
+        override suspend fun <T> withUiaTokenRotation(
+            accountId: AccountId,
+            block: suspend (accessToken: String) -> Result<Pair<T, String?>>
+        ): Result<T> = Result.failure(UnsupportedOperationException())
     }
 
-    private fun createSession(
+    private fun createAccount(
         carrierCode: String,
         liat: Long = System.currentTimeMillis() / 1000L,
         account: String = "0912345678"
-    ): SessionCredentials {
-        return SessionCredentials(
+    ): CarrierAccount {
+        val creds = SessionCredentials(
             account = account,
             payload = SessionPayload(
                 carrierCode = carrierCode,
+                ssMe = "ssme",
                 liat = liat
             ),
             rawPayloadJson = "{}"
         )
+        return CarrierAccount(
+            id = AccountId.from(carrierCode),
+            credentials = creds,
+            autoSyncBaselineDate = "20261201"
+        )
     }
 
     @Test
-    fun `snapshot is Unauthenticated when session is absent`() = runBlocking {
+    fun `snapshot is Unauthenticated when no primary account exists`() = runBlocking {
         val useCase = GetCarrierWidgetSnapshotUseCase(
-            sessionDataSource = FakeSessionDataSource(null),
+            accountRepository = FakeAccountRepository(initialPrimary = null),
             barcodeEncoder = Code39Encoder.Default
         )
 
-        val snapshot = useCase()
-
-        assertEquals(CarrierWidgetSnapshot.Unauthenticated, snapshot)
+        assertEquals(CarrierWidgetSnapshot.Unauthenticated, useCase())
     }
 
     @Test
-    fun `snapshot is Ready and uppercase when carrier code is valid`() = runBlocking {
+    fun `snapshot strictly follows primary account regardless of active account`() = runBlocking {
+        val primary = createAccount(carrierCode = " /8j722kt ")
+        val activeWork = createAccount(carrierCode = "/WORK999", account = "0987654321")
         val useCase = GetCarrierWidgetSnapshotUseCase(
-            sessionDataSource = FakeSessionDataSource(createSession(carrierCode = " /8j722kt ")),
+            accountRepository = FakeAccountRepository(initialPrimary = primary, initialActive = activeWork),
             barcodeEncoder = Code39Encoder.Default
         )
 
-        val snapshot = useCase()
-
-        assertEquals(CarrierWidgetSnapshot.Ready("/8J722KT"), snapshot)
+        assertEquals(CarrierWidgetSnapshot.Ready("/8J722KT"), useCase())
     }
 
     @Test
-    fun `snapshot remains Ready even when session is expired`() = runBlocking {
-        val expiredSession = createSession(
-            carrierCode = "/8J722KT",
-            liat = 1_000L // 1970 年，已遠超過 180 天有效期
-        )
-        assertTrue(expiredSession.isExpired)
+    fun `snapshot remains Ready even when primary account session is expired`() = runBlocking {
+        val expiredPrimary = createAccount(carrierCode = "/8J722KT", liat = 1_000L)
+        assertTrue(expiredPrimary.credentials.isExpired)
 
         val useCase = GetCarrierWidgetSnapshotUseCase(
-            sessionDataSource = FakeSessionDataSource(expiredSession),
+            accountRepository = FakeAccountRepository(initialPrimary = expiredPrimary),
             barcodeEncoder = Code39Encoder.Default
         )
 
-        val snapshot = useCase()
-
-        assertEquals(CarrierWidgetSnapshot.Ready("/8J722KT"), snapshot)
+        assertEquals(CarrierWidgetSnapshot.Ready("/8J722KT"), useCase())
     }
 
     @Test
     fun `snapshot is Unauthenticated when barcode contains invalid Code39 characters`() = runBlocking {
         val useCase = GetCarrierWidgetSnapshotUseCase(
-            sessionDataSource = FakeSessionDataSource(createSession(carrierCode = "中文無效條碼")),
+            accountRepository = FakeAccountRepository(createAccount(carrierCode = "中文無效條碼")),
             barcodeEncoder = Code39Encoder.Default
         )
 
-        val snapshot = useCase()
-
-        assertEquals(CarrierWidgetSnapshot.Unauthenticated, snapshot)
+        assertEquals(CarrierWidgetSnapshot.Unauthenticated, useCase())
     }
 
     @Test

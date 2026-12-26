@@ -2,29 +2,31 @@ package com.receiptmgr.app.data.repository
 
 import com.receiptmgr.app.data.network.UiaWinningNumberApiClient
 import com.receiptmgr.app.data.storage.WinningNumberLocalDataSource
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.auth.UiaProtocolException
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchLog
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchOutcome
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchStatus
 import com.receiptmgr.app.domain.policy.WinningNumberFetchPolicy
-import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.WinningNumberRepository
 import java.time.LocalDate
 
 /**
  * 中獎號碼倉庫實作。
- * 串聯 WinningNumberFetchPolicy 決策、SQLite 本地快取、UIA Token 互斥輪換與 listwin 遠端查詢。
+ * 串聯 WinningNumberFetchPolicy 決策、共用 SQLite 本地快取，並直接使用指定 [AccountId] 執行 UIA Token 輪換查詢。
  */
 class WinningNumberRepositoryImpl(
     private val apiClient: UiaWinningNumberApiClient,
     private val localDataSource: WinningNumberLocalDataSource,
-    private val authRepository: AuthRepository,
+    private val accountRepository: AccountRepository,
     private val currentDateProvider: () -> LocalDate = { LocalDate.now(BillingPeriod.TAIPEI_ZONE) },
     private val nowMillisProvider: () -> Long = { System.currentTimeMillis() }
 ) : WinningNumberRepository {
 
     override suspend fun getWinningNumbers(
+        accountId: AccountId,
         period: BillingPeriod,
         forceRefresh: Boolean
     ): Result<WinningNumberFetchOutcome> {
@@ -60,16 +62,17 @@ class WinningNumberRepositoryImpl(
             }
 
             is WinningNumberFetchPolicy.Decision.FetchRemote -> {
-                fetchRemoteAndPersist(period, periodCode)
+                fetchRemoteAndPersist(accountId, period, periodCode)
             }
         }
     }
 
     private suspend fun fetchRemoteAndPersist(
+        accountId: AccountId,
         period: BillingPeriod,
         periodCode: String
     ): Result<WinningNumberFetchOutcome> {
-        val apiResult = authRepository.withUiaTokenRotation { accessToken ->
+        val apiResult = accountRepository.withUiaTokenRotation(accountId) { accessToken ->
             apiClient.fetchWinningNumbers(
                 accessToken = accessToken,
                 periods = listOf(periodCode)

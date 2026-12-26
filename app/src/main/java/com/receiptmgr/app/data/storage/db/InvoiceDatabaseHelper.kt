@@ -5,12 +5,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /**
- * 發票本地持久化資料庫引擎 (InvoiceDatabaseHelper)。
+ * 多載具帳號發票本地持久化資料庫引擎 (InvoiceDatabaseHelper, Schema v4)。
  *
  * 核心保證：
- * 1. 啟用 SQLite 外鍵級聯 (ON DELETE CASCADE)，刪除表頭自動清空關聯品項。
- * 2. 建立 inv_period, inv_date, has_detail 與 inv_num 專屬高效 B-Tree 索引。
- * 3. 執行緒安全交易事務 (ACID)，保證資料永不損壞。
+ * 1. 所有發票與期別同步中繼資料均以 account_id 作為一等公民欄位隔離。
+ * 2. 啟用 SQLite 外鍵級聯 (ON DELETE CASCADE)，刪除帳號發票時自動清空關聯品項與匯出紀錄。
+ * 3. 建立 (account_id, inv_period)、(account_id, inv_date) 與 (account_id, inv_period, has_detail) 高效複合 B-Tree 索引。
+ * 4. 中獎號碼與抓取日誌維持全國共用單表。
  */
 class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
     context,
@@ -21,11 +22,12 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DATABASE_NAME = "receipt_mgr_invoices.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
 
         // 資料表: invoices
         const val TABLE_INVOICES = "invoices"
         const val COL_INV_NUM = "inv_num"
+        const val COL_ACCOUNT_ID = "account_id"
         const val COL_INV_PERIOD = "inv_period"
         const val COL_SELLER_NAME = "seller_name"
         const val COL_SELLER_BAN = "seller_ban"
@@ -51,6 +53,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
         // 資料表: period_sync_metadata
         const val TABLE_PERIOD_METADATA = "period_sync_metadata"
+        const val COL_META_ACCOUNT_ID = "account_id"
         const val COL_META_PERIOD_CODE = "period_code"
         const val COL_META_LAST_SYNC_TIME = "last_sync_time"
         const val COL_META_TOTAL_INVOICES = "total_invoices"
@@ -62,7 +65,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
         const val COL_EXPORT_TARGET = "target"
         const val COL_EXPORT_EXPORTED_AT = "exported_at"
 
-        // 資料表: winning_numbers
+        // 資料表: winning_numbers (全國共用)
         const val TABLE_WINNING_NUMBERS = "winning_numbers"
         const val COL_WIN_PERIOD_CODE = "period_code"
         const val COL_WIN_START_TS = "start_ts"
@@ -73,7 +76,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
         const val COL_WIN_RMTS_JSON = "rmts_json"
         const val COL_WIN_FETCHED_AT = "fetched_at"
 
-        // 資料表: winning_number_fetch_logs
+        // 資料表: winning_number_fetch_logs (全國共用)
         const val TABLE_WINNING_NUMBER_FETCH_LOGS = "winning_number_fetch_logs"
         const val COL_FETCH_LOG_PERIOD_CODE = "period_code"
         const val COL_FETCH_LOG_LAST_ATTEMPT_AT = "last_attempt_at"
@@ -90,6 +93,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
             """
             CREATE TABLE IF NOT EXISTS $TABLE_INVOICES (
                 $COL_INV_NUM TEXT PRIMARY KEY,
+                $COL_ACCOUNT_ID TEXT NOT NULL,
                 $COL_INV_PERIOD TEXT NOT NULL,
                 $COL_SELLER_NAME TEXT NOT NULL,
                 $COL_SELLER_BAN TEXT NOT NULL,
@@ -106,9 +110,9 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
             """.trimIndent()
         )
 
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_invoices_period ON $TABLE_INVOICES($COL_INV_PERIOD);")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_invoices_date ON $TABLE_INVOICES($COL_INV_DATE);")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_invoices_has_detail ON $TABLE_INVOICES($COL_HAS_DETAIL);")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_invoices_account_period ON $TABLE_INVOICES($COL_ACCOUNT_ID, $COL_INV_PERIOD);")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_invoices_account_date ON $TABLE_INVOICES($COL_ACCOUNT_ID, $COL_INV_DATE);")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_invoices_account_detail ON $TABLE_INVOICES($COL_ACCOUNT_ID, $COL_INV_PERIOD, $COL_HAS_DETAIL);")
 
         db.execSQL(
             """
@@ -130,19 +134,16 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS $TABLE_PERIOD_METADATA (
-                $COL_META_PERIOD_CODE TEXT PRIMARY KEY,
+                $COL_META_ACCOUNT_ID TEXT NOT NULL,
+                $COL_META_PERIOD_CODE TEXT NOT NULL,
                 $COL_META_LAST_SYNC_TIME INTEGER NOT NULL,
                 $COL_META_TOTAL_INVOICES INTEGER NOT NULL,
-                $COL_META_TOTAL_AMOUNT INTEGER NOT NULL
+                $COL_META_TOTAL_AMOUNT INTEGER NOT NULL,
+                PRIMARY KEY($COL_META_ACCOUNT_ID, $COL_META_PERIOD_CODE)
             );
             """.trimIndent()
         )
 
-        createExportRecordsTable(db)
-        createWinningNumberTables(db)
-    }
-
-    private fun createExportRecordsTable(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS $TABLE_INVOICE_EXPORT_RECORDS (
@@ -155,9 +156,7 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_export_records_target ON $TABLE_INVOICE_EXPORT_RECORDS($COL_EXPORT_TARGET);")
-    }
 
-    private fun createWinningNumberTables(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS $TABLE_WINNING_NUMBERS (
@@ -185,11 +184,14 @@ class InvoiceDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) {
-            createExportRecordsTable(db)
-        }
-        if (oldVersion < 3) {
-            createWinningNumberTables(db)
+        if (oldVersion < 4) {
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_INVOICE_EXPORT_RECORDS;")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_INVOICE_ITEMS;")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_PERIOD_METADATA;")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_INVOICES;")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_WINNING_NUMBER_FETCH_LOGS;")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_WINNING_NUMBERS;")
+            onCreate(db)
         }
     }
 }

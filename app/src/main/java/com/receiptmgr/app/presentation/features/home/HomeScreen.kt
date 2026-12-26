@@ -2,12 +2,10 @@ package com.receiptmgr.app.presentation.features.home
 
 import android.app.Activity
 import android.view.WindowManager
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,8 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
@@ -37,14 +35,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -52,10 +49,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.receiptmgr.app.domain.model.auth.SessionCredentials
-import com.receiptmgr.app.domain.model.auth.SessionState
+import com.receiptmgr.app.domain.model.auth.CarrierAccount
 import com.receiptmgr.app.presentation.components.AppSwitch
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
 import com.receiptmgr.app.presentation.components.NavigationBarsSafeSpacer
@@ -66,6 +63,7 @@ import com.receiptmgr.app.presentation.components.SettingsTile
 import com.receiptmgr.app.presentation.components.barcode.BarcodeCanvas
 import com.receiptmgr.app.presentation.navigation.contract.LocalCupertinoNavigator
 import com.receiptmgr.app.presentation.navigation.model.AppRoute
+import com.receiptmgr.app.presentation.navigation.model.LoginMode
 import com.receiptmgr.app.presentation.notification.NotificationController
 import com.receiptmgr.app.presentation.theme.AppColors
 
@@ -75,11 +73,13 @@ fun HomeScreen(
 ) {
     val navigator = LocalCupertinoNavigator.current
     val clipboardManager = LocalClipboardManager.current
-    val sessionState by viewModel.sessionState.collectAsState()
+    val accountsState by viewModel.accountsState.collectAsState()
     val isDark = isSystemInDarkTheme()
 
+    var showAccountSwitcher by remember { mutableStateOf(false) }
+
     val textPrimary = if (isDark) Color(0xFFE2E8F0) else Color(0xFF0F172A)
-    val textSecondary = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val activeAccount = accountsState.activeAccount
 
     ImmersiveScaffold {
         Column(
@@ -87,12 +87,31 @@ fun HomeScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            // 頂部大標題（不使用 ThinkingOrb，純淨無上一頁按鈕）
             PremiumConfigHeader(
                 title = "雲端發票",
                 subtitle = "CARRIER & INVOICE HUB",
                 showOrbWatermark = false,
                 actions = {
+                    // 純 Icon 帳號切換按鈕（若有過期帳號於右上角顯示極簡警示圓點）
+                    IconButton(onClick = { showAccountSwitcher = true }) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = "切換載具帳號",
+                                tint = textPrimary
+                            )
+                            if (accountsState.hasAnyExpiredAccount) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(AppColors.danger)
+                                )
+                            }
+                        }
+                    }
+
                     IconButton(onClick = { navigator.push(AppRoute.Settings) }) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -105,33 +124,35 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 1. 核心載具條碼大卡 (Carrier Barcode Chassis) - 統一左右 16.dp 外距展開
-            when (val state = sessionState) {
-                is SessionState.Authenticated -> {
-                    CarrierBarcodeCard(
-                        session = state.credentials,
-                        onCopyBarcode = {
-                            clipboardManager.setText(AnnotatedString(state.credentials.barcode))
-                            NotificationController.showSuccess("已複製載具條碼")
+            // 1. 核心載具條碼大卡（僅顯示當前活躍帳號，版面與單帳號完全一致）
+            when {
+                activeAccount == null -> {
+                    UnauthenticatedBarcodeCard(
+                        title = "尚未綁定載具",
+                        subtitle = "登入以啟用載具條碼與會話憑證",
+                        onLogin = { navigator.push(AppRoute.Login(LoginMode.AddAccount)) },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                !activeAccount.isSessionValid -> {
+                    UnauthenticatedBarcodeCard(
+                        title = "「${activeAccount.displayName}」會話已過期",
+                        subtitle = "載具 ${activeAccount.barcode}，請重新登入",
+                        onLogin = {
+                            navigator.push(AppRoute.Login(LoginMode.Reauthenticate(activeAccount.id)))
                         },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
 
-                is SessionState.Expired -> {
-                    UnauthenticatedBarcodeCard(
-                        title = "會話已過期",
-                        subtitle = "載具 ${state.credentials.barcode}，請重新登入",
-                        onLogin = { navigator.push(AppRoute.Login) },
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-
-                is SessionState.Unauthenticated -> {
-                    UnauthenticatedBarcodeCard(
-                        title = "尚未綁定載具",
-                        subtitle = "登入以啟用載具條碼與會話憑證",
-                        onLogin = { navigator.push(AppRoute.Login) },
+                else -> {
+                    CarrierBarcodeCard(
+                        account = activeAccount,
+                        onCopyBarcode = {
+                            clipboardManager.setText(AnnotatedString(activeAccount.barcode))
+                            NotificationController.showSuccess("已複製載具條碼")
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -139,7 +160,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 2. 發票業務服務插槽 (SettingsSection 自帶 horizontal = 16.dp)
+            // 2. 發票業務服務插槽
             SettingsSection(title = "發票業務") {
                 SettingsTile(
                     icon = Icons.AutoMirrored.Outlined.ReceiptLong,
@@ -147,11 +168,20 @@ fun HomeScreen(
                     title = "月分發票明細",
                     subtitle = "查詢載具發票清單與品項明細",
                     onTap = {
-                        if (sessionState is SessionState.Authenticated) {
-                            navigator.push(AppRoute.InvoiceList)
-                        } else {
-                            NotificationController.showWarning("請先登入以啟用發票查詢")
-                            navigator.push(AppRoute.Login)
+                        when {
+                            activeAccount == null -> {
+                                NotificationController.showWarning("請先登入以啟用發票查詢")
+                                navigator.push(AppRoute.Login(LoginMode.AddAccount))
+                            }
+
+                            !activeAccount.isSessionValid -> {
+                                NotificationController.showWarning("目前帳號憑證已過期，請重新登入")
+                                navigator.push(AppRoute.Login(LoginMode.Reauthenticate(activeAccount.id)))
+                            }
+
+                            else -> {
+                                navigator.push(AppRoute.InvoiceList)
+                            }
                         }
                     }
                 )
@@ -162,17 +192,45 @@ fun HomeScreen(
                     title = "中獎號碼",
                     subtitle = "查詢各期開獎號碼與領獎排程",
                     onTap = {
-                        if (sessionState is SessionState.Authenticated) {
-                            navigator.push(AppRoute.WinningNumbers)
-                        } else {
-                            NotificationController.showWarning("請先登入以查詢中獎號碼")
-                            navigator.push(AppRoute.Login)
+                        when {
+                            activeAccount == null -> {
+                                NotificationController.showWarning("請先登入以查詢中獎號碼")
+                                navigator.push(AppRoute.Login(LoginMode.AddAccount))
+                            }
+
+                            !activeAccount.isSessionValid -> {
+                                NotificationController.showWarning("目前帳號憑證已過期，請重新登入")
+                                navigator.push(AppRoute.Login(LoginMode.Reauthenticate(activeAccount.id)))
+                            }
+
+                            else -> {
+                                navigator.push(AppRoute.WinningNumbers)
+                            }
                         }
                     }
                 )
             }
 
             NavigationBarsSafeSpacer()
+        }
+
+        if (showAccountSwitcher) {
+            AccountSwitcherSheet(
+                state = accountsState,
+                onSelectAccount = { accountId ->
+                    viewModel.switchAccount(accountId)
+                    showAccountSwitcher = false
+                },
+                onAddAccount = {
+                    showAccountSwitcher = false
+                    navigator.push(AppRoute.Login(LoginMode.AddAccount))
+                },
+                onManageAccounts = {
+                    showAccountSwitcher = false
+                    navigator.push(AppRoute.AccountManagement)
+                },
+                onDismiss = { showAccountSwitcher = false }
+            )
         }
     }
 }
@@ -182,7 +240,7 @@ fun HomeScreen(
  */
 @Composable
 private fun CarrierBarcodeCard(
-    session: SessionCredentials,
+    account: CarrierAccount,
     onCopyBarcode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -200,6 +258,8 @@ private fun CarrierBarcodeCard(
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+
+    val cardHeaderLabel = account.alias.trim().ifBlank { "手機條碼載具" }
 
     Box(
         modifier = modifier
@@ -223,7 +283,6 @@ private fun CarrierBarcodeCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 頂部狀態列
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -236,15 +295,17 @@ private fun CarrierBarcodeCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "手機條碼載具",
+                    text = cardHeaderLabel,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isDark) Color.White else AppColors.textPrimaryLight
+                    color = if (isDark) Color.White else AppColors.textPrimaryLight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                // 灰階膠囊標籤
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -252,7 +313,7 @@ private fun CarrierBarcodeCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "有效 • 剩餘 ${session.remainingDays} 天",
+                        text = "有效 • 剩餘 ${account.remainingDays} 天",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (isDark) Color.White.copy(alpha = 0.8f) else Color.Black.copy(alpha = 0.7f)
@@ -262,7 +323,6 @@ private fun CarrierBarcodeCard(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 條碼畫布 (純色高對比 Code39 原生向量繪製)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -272,19 +332,17 @@ private fun CarrierBarcodeCard(
                     .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
                 BarcodeCanvas(
-                    content = session.barcode,
+                    content = account.barcode,
                     modifier = Modifier.fillMaxSize()
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 載具代碼文字（左側）與 恆亮切換開關（右側）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 載具代碼點擊複製區塊
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -300,7 +358,7 @@ private fun CarrierBarcodeCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = session.barcode,
+                        text = account.barcode,
                         fontSize = 17.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -311,10 +369,7 @@ private fun CarrierBarcodeCard(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // 恆亮控制開關
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "恆亮",
                         fontSize = 13.sp,
@@ -332,9 +387,6 @@ private fun CarrierBarcodeCard(
     }
 }
 
-/**
- * 未授權時之條碼引導卡片。
- */
 @Composable
 private fun UnauthenticatedBarcodeCard(
     title: String,
@@ -388,7 +440,8 @@ private fun UnauthenticatedBarcodeCard(
                 text = title,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isDark) Color.White else AppColors.textPrimaryLight
+                color = if (isDark) Color.White else AppColors.textPrimaryLight,
+                textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -402,7 +455,6 @@ private fun UnauthenticatedBarcodeCard(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // 深色高對比無彩色按鈕 (黑底白字 / 白底黑字)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

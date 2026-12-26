@@ -13,11 +13,9 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DataObject
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Smartphone
@@ -40,7 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.receiptmgr.app.domain.model.auth.SessionState
+import com.receiptmgr.app.domain.model.auth.AccountRegistryState
 import com.receiptmgr.app.domain.model.autosync.AutoSyncRunRecord
 import com.receiptmgr.app.presentation.components.AppSwitch
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
@@ -49,7 +47,6 @@ import com.receiptmgr.app.presentation.components.PremiumConfigHeader
 import com.receiptmgr.app.presentation.components.SettingsDivider
 import com.receiptmgr.app.presentation.components.SettingsSection
 import com.receiptmgr.app.presentation.components.SettingsTile
-import com.receiptmgr.app.presentation.components.SwipeToConfirmDrawer
 import com.receiptmgr.app.presentation.navigation.contract.LocalCupertinoNavigator
 import com.receiptmgr.app.presentation.navigation.model.AppRoute
 import com.receiptmgr.app.presentation.notification.NotificationController
@@ -68,14 +65,13 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val sessionState by viewModel.sessionState.collectAsState()
+    val accountsState by viewModel.accountsState.collectAsState()
     val apiLogging by viewModel.apiLoggingFlow.collectAsState()
     val notificationLogging by viewModel.notificationLoggingFlow.collectAsState()
     val autoSyncConfig by viewModel.autoSyncConfigFlow.collectAsState()
     val lastRunRecord by viewModel.lastRunRecordFlow.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
 
-    var showClearSessionDrawer by remember { mutableStateOf(false) }
     var showBatteryGuideSheet by remember { mutableStateOf(false) }
     var showTimePickerSheet by remember { mutableStateOf(false) }
 
@@ -95,7 +91,6 @@ fun SettingsScreen(
         }
     }
 
-    // 每次返回畫面時即時刷新電池狀態與本地備份統計
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -118,58 +113,26 @@ fun SettingsScreen(
                 subtitle = "SYSTEM CONFIGURATION"
             )
 
-            // 第一分組：會話管理
-            SettingsSection(title = "會話管理") {
-                when (val state = sessionState) {
-                    is SessionState.Authenticated -> {
-                        SettingsTile(
-                            icon = Icons.Default.AccountCircle,
-                            iconColor = AppColors.primary,
-                            title = "載具帳號",
-                            subtitle = "${state.credentials.barcode} (剩餘 ${state.credentials.remainingDays} 天)",
-                            onTap = { navigator.push(AppRoute.Login) }
-                        )
-                        SettingsDivider()
-                        SettingsTile(
-                            icon = Icons.Default.DeleteOutline,
-                            iconColor = AppColors.danger,
-                            title = "清除會話",
-                            subtitle = "抹除本機會話金鑰",
-                            isDestructive = true,
-                            onTap = { showClearSessionDrawer = true }
-                        )
-                    }
-
-                    is SessionState.Expired -> {
-                        SettingsTile(
-                            icon = Icons.Default.Key,
-                            iconColor = AppColors.primary,
-                            title = "會話已過期",
-                            subtitle = "${state.credentials.barcode}，點擊重新登入",
-                            onTap = { navigator.push(AppRoute.Login) }
-                        )
-                    }
-
-                    is SessionState.Unauthenticated -> {
-                        SettingsTile(
-                            icon = Icons.Default.Key,
-                            iconColor = AppColors.primary,
-                            title = "尚未授權",
-                            subtitle = "點擊綁定載具條碼",
-                            onTap = { navigator.push(AppRoute.Login) }
-                        )
-                    }
-                }
+            // 第一分組：載具帳號管理
+            SettingsSection(title = "載具帳號") {
+                SettingsTile(
+                    icon = Icons.Default.AccountCircle,
+                    iconColor = if (accountsState.hasAnyExpiredAccount) AppColors.warning else AppColors.primary,
+                    title = "載具帳號管理",
+                    subtitle = formatAccountSummarySubtitle(accountsState),
+                    onTap = { navigator.push(AppRoute.AccountManagement) }
+                )
             }
 
             // 第二分組：自動記帳排程
             SettingsSection(title = "自動記帳排程") {
+                val enabledAccountsCount = accountsState.autoSyncEnabledAccounts.size
                 SettingsTile(
                     icon = Icons.Default.Sync,
                     iconColor = if (autoSyncConfig.enabled) AppColors.success else AppColors.primary,
                     title = "每日自動備份與記帳",
                     subtitle = if (autoSyncConfig.enabled) {
-                        "${formatBaselineDate(autoSyncConfig.baselineDate)} 起自動匯入"
+                        if (enabledAccountsCount > 0) "已啟用 $enabledAccountsCount 組載具自動匯入" else "尚未啟用任何載具帳號"
                     } else {
                         "未啟用"
                     },
@@ -239,7 +202,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 第四分組：系統（整併電池最佳化與日誌稽核）
+            // 第四分組：系統
             SettingsSection(title = "系統") {
                 SettingsTile(
                     icon = Icons.Default.BatteryChargingFull,
@@ -359,25 +322,18 @@ fun SettingsScreen(
                 onDismiss = { showTimePickerSheet = false }
             )
         }
-
-        if (showClearSessionDrawer) {
-            SwipeToConfirmDrawer(
-                title = "確認清除會話",
-                description = "此操作將抹除金鑰及憑證，需重新登入。",
-                sliderTitle = "SLIDE TO CLEAR",
-                onConfirm = {
-                    viewModel.clearSession()
-                    showClearSessionDrawer = false
-                },
-                onDismiss = { showClearSessionDrawer = false }
-            )
-        }
     }
 }
 
-private fun formatBaselineDate(baselineDate: String?): String {
-    if (baselineDate == null || baselineDate.length != 8) return "今日"
-    return "${baselineDate.substring(4, 6)}/${baselineDate.substring(6, 8)}"
+private fun formatAccountSummarySubtitle(state: AccountRegistryState): String {
+    if (state.accounts.isEmpty()) return "尚未綁定載具"
+    val expiredCount = state.accounts.count { !it.isSessionValid }
+    val primaryName = state.primaryAccount?.displayName
+    return when {
+        expiredCount > 0 -> "共 ${state.accounts.size} 組載具 · $expiredCount 組憑證已過期"
+        primaryName != null -> "共 ${state.accounts.size} 組載具 · 主帳號：$primaryName"
+        else -> "共 ${state.accounts.size} 組載具"
+    }
 }
 
 private fun formatLastRunSubtitle(record: AutoSyncRunRecord?): String {

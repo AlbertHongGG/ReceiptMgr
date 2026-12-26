@@ -25,7 +25,6 @@ class AutoSyncDataStore(private val context: Context) {
         private val KEY_ENABLED = booleanPreferencesKey("auto_sync_enabled")
         private val KEY_HOUR = intPreferencesKey("auto_sync_hour")
         private val KEY_MINUTE = intPreferencesKey("auto_sync_minute")
-        private val KEY_BASELINE_DATE = stringPreferencesKey("auto_sync_baseline_date")
 
         private val KEY_LAST_RUN_AT = longPreferencesKey("last_run_at")
         private val KEY_LAST_RUN_SOURCE = stringPreferencesKey("last_run_source")
@@ -39,8 +38,7 @@ class AutoSyncDataStore(private val context: Context) {
         AutoSyncConfig(
             enabled = prefs[KEY_ENABLED] ?: false,
             scheduledHour = (prefs[KEY_HOUR] ?: 0).coerceIn(0, 23),
-            scheduledMinute = (prefs[KEY_MINUTE] ?: 0).coerceIn(0, 59),
-            baselineDate = prefs[KEY_BASELINE_DATE]
+            scheduledMinute = (prefs[KEY_MINUTE] ?: 0).coerceIn(0, 59)
         )
     }
 
@@ -69,11 +67,6 @@ class AutoSyncDataStore(private val context: Context) {
             prefs[KEY_ENABLED] = config.enabled
             prefs[KEY_HOUR] = config.scheduledHour
             prefs[KEY_MINUTE] = config.scheduledMinute
-            if (config.baselineDate != null) {
-                prefs[KEY_BASELINE_DATE] = config.baselineDate
-            } else {
-                prefs.remove(KEY_BASELINE_DATE)
-            }
         }
     }
 

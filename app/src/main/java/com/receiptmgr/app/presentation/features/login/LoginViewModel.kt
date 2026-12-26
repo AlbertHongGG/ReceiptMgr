@@ -5,10 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.receiptmgr.app.data.device.DeviceEnvironmentProvider
 import com.receiptmgr.app.domain.model.auth.DeviceFingerprint
 import com.receiptmgr.app.domain.model.auth.LoginCommand
-import com.receiptmgr.app.domain.model.auth.SessionState
 import com.receiptmgr.app.domain.model.auth.TargetAppSpec
 import com.receiptmgr.app.domain.model.auth.UiaProtocolException
-import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.repository.AccountRepository
+import com.receiptmgr.app.presentation.navigation.model.LoginMode
 import com.receiptmgr.app.presentation.notification.NotificationController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,8 +17,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class LoginUiState(
+    val alias: String = "",
     val account: String = "",
     val password: String = "",
+    val isReauthMode: Boolean = false,
     val appver: String = TargetAppSpec.DEFAULT_TARGET_APP_VER,
     val appbn: Int = TargetAppSpec.DEFAULT_TARGET_APP_BN,
     val appId: String = TargetAppSpec.DEFAULT_APP_ID,
@@ -34,14 +36,21 @@ data class LoginUiState(
     val pdid: String get() = "${DeviceFingerprint.PREFIX_ANDROID}$androidId"
 }
 
+/**
+ * 載具登入授權視圖模型。
+ * 嚴格依 [LoginMode] 建構生命週期：
+ * - [LoginMode.AddAccount]：全新空白表單（支援選填帳號別名）。
+ * - [LoginMode.Reauthenticate]：自動預填指定帳號之門號與別名，重新驗證並原地刷新憑證。
+ */
 class LoginViewModel(
-    private val authRepository: AuthRepository,
+    private val mode: LoginMode,
+    private val accountRepository: AccountRepository,
     private val deviceEnvironmentProvider: DeviceEnvironmentProvider
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         LoginUiState(
-            account = (authRepository.sessionState.value as? SessionState.Authenticated)?.credentials?.account.orEmpty(),
+            isReauthMode = mode is LoginMode.Reauthenticate,
             appver = TargetAppSpec.DEFAULT_TARGET_APP_VER,
             appbn = TargetAppSpec.DEFAULT_TARGET_APP_BN,
             appId = TargetAppSpec.DEFAULT_APP_ID,
@@ -54,21 +63,28 @@ class LoginViewModel(
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     init {
-        // 若當前已有登入會話且表單尚未輸入帳號，自動預填目前帳號以利再次登入或修改
-        viewModelScope.launch {
-            authRepository.sessionState.collect { state ->
-                if (state is SessionState.Authenticated && _uiState.value.account.isBlank()) {
-                    _uiState.update { it.copy(account = state.credentials.account) }
+        if (mode is LoginMode.Reauthenticate) {
+            viewModelScope.launch {
+                val target = accountRepository.getAccount(mode.accountId)
+                if (target != null) {
+                    _uiState.update {
+                        it.copy(
+                            account = target.phone,
+                            alias = target.alias
+                        )
+                    }
                 }
             }
         }
     }
 
+    fun onAliasChange(value: String) {
+        _uiState.update { it.copy(alias = value, error = null, isSuccess = false) }
+    }
+
     fun onAccountChange(value: String) {
         _uiState.update { it.copy(account = value.trim(), error = null, isSuccess = false) }
     }
-
-    fun onPhoneChange(value: String) = onAccountChange(value)
 
     fun onPasswordChange(value: String) {
         _uiState.update { it.copy(password = value, error = null, isSuccess = false) }
@@ -100,11 +116,9 @@ class LoginViewModel(
     }
 
     fun resetDefaults() {
-        val currentAccount = (authRepository.sessionState.value as? SessionState.Authenticated)?.credentials?.account.orEmpty()
         val fingerprint = deviceEnvironmentProvider.getDeviceFingerprint()
         _uiState.update {
             it.copy(
-                account = if (it.account.isBlank()) currentAccount else it.account,
                 appver = TargetAppSpec.DEFAULT_TARGET_APP_VER,
                 appbn = TargetAppSpec.DEFAULT_TARGET_APP_BN,
                 appId = TargetAppSpec.DEFAULT_APP_ID,
@@ -147,8 +161,8 @@ class LoginViewModel(
                 )
             )
 
-            val result = authRepository.login(command)
-            result.onSuccess { session ->
+            val result = accountRepository.login(command = command, alias = current.alias)
+            result.onSuccess { account ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -156,7 +170,8 @@ class LoginViewModel(
                         error = null
                     )
                 }
-                NotificationController.showSuccess("登入成功，已綁定載具 ${session.barcode}")
+                val actionText = if (current.isReauthMode) "重新驗證成功" else "登入成功"
+                NotificationController.showSuccess("$actionText，已綁定載具 ${account.barcode}")
                 onSuccess?.invoke()
             }.onFailure { ex ->
                 val errorMsg = when (ex) {

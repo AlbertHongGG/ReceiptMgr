@@ -4,6 +4,7 @@ import com.receiptmgr.app.data.export.DefaultInvoiceExportService
 import com.receiptmgr.app.data.repository.ExportRecordRepositoryImpl
 import com.receiptmgr.app.data.storage.ExportRecordLocalDataSource
 import com.receiptmgr.app.data.storage.InvoiceLocalDataSource
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.export.ExportTarget
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportItemResult
 import com.receiptmgr.app.domain.model.integration.equitytracker.BatchExportResult
@@ -25,6 +26,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InvoiceExportServiceTest {
+
+    private val testAccountId = AccountId.from("/TEST001")
 
     private class FakeReceiptTransport(
         private val responder: (List<EquityTrackerReceiptPayloadDto>) -> BatchExportResult
@@ -57,16 +60,17 @@ class InvoiceExportServiceTest {
     private class FakeInvoiceLocalDataSource : InvoiceLocalDataSource {
         val details = mutableMapOf<String, InvoiceDetail>()
 
-        override suspend fun getInvoicesByPeriod(period: BillingPeriod): List<InvoiceHeader> = emptyList()
-        override suspend fun upsertInvoices(period: BillingPeriod, invoices: List<InvoiceHeader>) {}
-        override suspend fun getPendingDetailInvoices(period: BillingPeriod): List<Pair<String, String>> = emptyList()
+        override suspend fun getInvoicesByPeriod(accountId: AccountId, period: BillingPeriod): List<InvoiceHeader> = emptyList()
+        override suspend fun upsertInvoices(accountId: AccountId, period: BillingPeriod, invoices: List<InvoiceHeader>) {}
+        override suspend fun getPendingDetailInvoices(accountId: AccountId, period: BillingPeriod): List<Pair<String, String>> = emptyList()
         override suspend fun getInvoiceDetail(invNum: String): InvoiceDetail? = details[invNum]
         override suspend fun hasInvoiceDetail(invNum: String): Boolean = details.containsKey(invNum)
-        override suspend fun saveInvoiceDetail(detail: InvoiceDetail) {
+        override suspend fun saveInvoiceDetail(accountId: AccountId, detail: InvoiceDetail) {
             details[detail.invNum] = detail
         }
-        override suspend fun getPeriodSummary(period: BillingPeriod): PeriodInvoiceSummary? = null
-        override suspend fun hasLocalArchive(period: BillingPeriod): Boolean = false
+        override suspend fun getPeriodSummary(accountId: AccountId, period: BillingPeriod): PeriodInvoiceSummary? = null
+        override suspend fun hasLocalArchive(accountId: AccountId, period: BillingPeriod): Boolean = false
+        override suspend fun deleteInvoicesByAccount(accountId: AccountId) {}
         override suspend fun getAllInvoicesForBackup(): List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry> = emptyList()
         override suspend fun importBackupEntries(entries: List<com.receiptmgr.app.domain.model.backup.BackupInvoiceEntry>) =
             com.receiptmgr.app.domain.model.backup.BackupImportSummary(0, 0, 0, 0, 0)
@@ -169,6 +173,7 @@ class InvoiceExportServiceTest {
         val exportRepo = ExportRecordRepositoryImpl(FakeExportRecordLocalDataSource(), CoroutineScope(Dispatchers.Unconfined))
         val invoiceLocal = FakeInvoiceLocalDataSource()
         invoiceLocal.saveInvoiceDetail(
+            testAccountId,
             InvoiceDetail(
                 invNum = "CD99887766",
                 invPeriod = "11512",
@@ -195,7 +200,7 @@ class InvoiceExportServiceTest {
             invoiceTime = "18:00:00"
         )
 
-        val outcome = service.exportToEquityTracker(header)
+        val outcome = service.exportToEquityTracker(testAccountId, header)
 
         assertTrue(outcome is ExportItemOutcome.Imported)
         val payload = transport.sentBatches.first().first.first()
@@ -225,7 +230,7 @@ class InvoiceExportServiceTest {
             invoiceTime = "09:15:00"
         )
 
-        val outcome = service.exportToEquityTracker(header)
+        val outcome = service.exportToEquityTracker(testAccountId, header)
 
         assertTrue(outcome is ExportItemOutcome.Imported)
         val payload = transport.sentBatches.first().first.first()

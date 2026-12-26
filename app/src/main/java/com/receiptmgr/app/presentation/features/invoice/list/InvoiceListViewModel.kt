@@ -2,10 +2,12 @@ package com.receiptmgr.app.presentation.features.invoice.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportItemOutcome
 import com.receiptmgr.app.domain.model.integration.equitytracker.ExportMode
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.invoice.PeriodInvoiceSummary
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.ExportRecordRepository
 import com.receiptmgr.app.domain.repository.InvoiceRepository
 import com.receiptmgr.app.domain.service.InvoiceExportService
@@ -18,18 +20,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
  * 發票清單視圖模型 (InvoiceListViewModel)。
  * 職責：
- * 1. 管理單一當前雙月期別狀態機，切換期別一律取消前次未完成請求並以 API 為準重抓。
- * 2. 透過背景執行緒合併發票資料與匯出狀態，輸出不可變 [InvoiceListUiState]。
- * 3. 處理發票匯出至 EquityTracker 指令。
+ * 1. 響應式追蹤 [AccountRepository.accountsState] 的 activeAccountId，切換帳號立即取消前次請求並隔離載入該帳號發票。
+ * 2. 管理單一當前雙月期別狀態機，以 API 為準重抓並合併匯出紀錄狀態。
+ * 3. 處理單筆發票匯出至 EquityTracker。
  */
 class InvoiceListViewModel(
+    private val accountRepository: AccountRepository,
     private val invoiceRepository: InvoiceRepository,
     private val invoiceExportService: InvoiceExportService,
     private val exportRecordRepository: ExportRecordRepository,
@@ -47,15 +52,17 @@ class InvoiceListViewModel(
         data class Failed(val message: String) : PeriodLoadResult
     }
 
+    private val activeAccountIdFlow = MutableStateFlow<AccountId?>(null)
     private val currentPeriod = MutableStateFlow(BillingPeriod.current())
     private val loadResult = MutableStateFlow<PeriodLoadResult>(PeriodLoadResult.Loading)
     private var loadJob: Job? = null
 
     val uiState: StateFlow<InvoiceListUiState> = combine(
+        activeAccountIdFlow,
         currentPeriod,
         loadResult,
         exportRecordRepository.exportedAt
-    ) { period, result, exportedAt ->
+    ) { accountId, period, result, exportedAt ->
         val contentState = when (result) {
             is PeriodLoadResult.Loading -> InvoiceListContentState.Loading
             is PeriodLoadResult.Outdated -> InvoiceListContentState.Outdated
@@ -72,6 +79,7 @@ class InvoiceListViewModel(
         }
 
         InvoiceListUiState(
+            activeAccountId = accountId,
             currentPeriod = period,
             periodTitle = period.displayTitle,
             periodDateRange = "${period.apiStartDate} ~ ${period.queryEndDate}",
@@ -90,20 +98,38 @@ class InvoiceListViewModel(
         )
 
     init {
-        loadInvoices(period = currentPeriod.value)
+        scope.launch {
+            accountRepository.accountsState
+                .map { it.isInitialized to it.activeAccountId }
+                .distinctUntilChanged()
+                .collect { (initialized, accountId) ->
+                    if (!initialized) return@collect
+                    activeAccountIdFlow.value = accountId
+                    loadInvoices(period = currentPeriod.value, targetAccountId = accountId)
+                }
+        }
     }
 
-    /**
-     * 載入指定期別發票。
-     * 立即取消前次未完成請求、進入 Loading 狀態並以 API 為準 (forceRefresh = true) 刷新。
-     */
-    fun loadInvoices(period: BillingPeriod) {
+    fun loadInvoices(
+        period: BillingPeriod,
+        targetAccountId: AccountId? = activeAccountIdFlow.value
+    ) {
         loadJob?.cancel()
         currentPeriod.value = period
+
+        if (targetAccountId == null) {
+            loadResult.value = PeriodLoadResult.Failed("尚未登入任何載具帳號")
+            return
+        }
+
         loadResult.value = PeriodLoadResult.Loading
 
         loadJob = scope.launch {
-            invoiceRepository.getInvoiceHeaders(period = period, forceRefresh = true)
+            invoiceRepository.getInvoiceHeaders(
+                accountId = targetAccountId,
+                period = period,
+                forceRefresh = true
+            )
                 .onSuccess { summary ->
                     val isOutdatedWithoutArchive = !period.isWithinMofQueryWindow() && summary.invoices.isEmpty()
                     loadResult.value = if (isOutdatedWithoutArchive) {
@@ -129,16 +155,14 @@ class InvoiceListViewModel(
         }
     }
 
-    /**
-     * 將指定發票號碼對應之表頭直接匯出至 EquityTracker 自動記帳。
-     */
     fun exportInvoice(invNum: String) {
+        val accountId = activeAccountIdFlow.value ?: return
         val loaded = loadResult.value as? PeriodLoadResult.Loaded ?: return
         val invoice = loaded.summary.invoices.firstOrNull { it.invNum == invNum } ?: return
 
         scope.launch {
             val sellerHint = invoice.sellerName.take(8)
-            when (val outcome = invoiceExportService.exportToEquityTracker(invoice, ExportMode.FORCE_INSERT)) {
+            when (val outcome = invoiceExportService.exportToEquityTracker(accountId, invoice, ExportMode.FORCE_INSERT)) {
                 is ExportItemOutcome.Imported -> {
                     NotificationController.showSuccess("已匯入「$sellerHint」至 EquityTracker")
                 }

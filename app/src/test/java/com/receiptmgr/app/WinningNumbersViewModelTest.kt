@@ -1,13 +1,16 @@
 package com.receiptmgr.app.presentation.features.lottery
 
+import com.receiptmgr.app.domain.model.auth.AccountId
+import com.receiptmgr.app.domain.model.auth.AccountRegistryState
+import com.receiptmgr.app.domain.model.auth.AccountRemovalMode
+import com.receiptmgr.app.domain.model.auth.CarrierAccount
 import com.receiptmgr.app.domain.model.auth.LoginCommand
 import com.receiptmgr.app.domain.model.auth.SessionCredentials
 import com.receiptmgr.app.domain.model.auth.SessionPayload
-import com.receiptmgr.app.domain.model.auth.SessionState
 import com.receiptmgr.app.domain.model.invoice.BillingPeriod
 import com.receiptmgr.app.domain.model.lottery.WinningNumberFetchOutcome
 import com.receiptmgr.app.domain.model.lottery.WinningNumberSheet
-import com.receiptmgr.app.domain.repository.AuthRepository
+import com.receiptmgr.app.domain.repository.AccountRepository
 import com.receiptmgr.app.domain.repository.WinningNumberRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -25,41 +28,77 @@ import org.junit.Test
 
 class WinningNumbersViewModelTest {
 
+    private val accountA = AccountId.from("/AAA1111")
+
+    private fun makeAccount(
+        id: AccountId = accountA,
+        token: String = "tok_1",
+        invalidated: Boolean = false
+    ) = CarrierAccount(
+        id = id,
+        credentials = SessionCredentials(
+            account = "0912345678",
+            payload = SessionPayload(
+                sid = "sid_1",
+                token = token,
+                ssMe = "ssme",
+                carrierCode = id.value,
+                liat = Long.MAX_VALUE / 2
+            ),
+            rawPayloadJson = "{}"
+        ),
+        sessionInvalidated = invalidated,
+        autoSyncBaselineDate = "20260101"
+    )
+
     private class FakeWinningNumberRepository : WinningNumberRepository {
-        var handler: suspend (BillingPeriod, Boolean) -> Result<WinningNumberFetchOutcome> = { period, _ ->
+        var handler: suspend (AccountId, BillingPeriod, Boolean) -> Result<WinningNumberFetchOutcome> = { _, period, _ ->
             Result.success(WinningNumberFetchOutcome.NotDrawn(period))
         }
 
         override suspend fun getWinningNumbers(
+            accountId: AccountId,
             period: BillingPeriod,
             forceRefresh: Boolean
-        ): Result<WinningNumberFetchOutcome> = handler(period, forceRefresh)
+        ): Result<WinningNumberFetchOutcome> = handler(accountId, period, forceRefresh)
     }
 
-    private class FakeAuthRepository(
-        initialState: SessionState = SessionState.Authenticated(
-            SessionCredentials(
-                account = "0912345678",
-                payload = SessionPayload(sid = "sid_1", token = "tok_1", liat = Long.MAX_VALUE / 2),
-                rawPayloadJson = "{}"
+    private class FakeAccountRepository(
+        initialAccount: CarrierAccount
+    ) : AccountRepository {
+        private val _state = MutableStateFlow(
+            AccountRegistryState(
+                accounts = listOf(initialAccount),
+                activeAccountId = initialAccount.id,
+                primaryAccountId = initialAccount.id,
+                isInitialized = true
             )
         )
-    ) : AuthRepository {
-        private val _sessionState = MutableStateFlow(initialState)
-        override val sessionState: StateFlow<SessionState> = _sessionState.asStateFlow()
+        override val accountsState: StateFlow<AccountRegistryState> = _state.asStateFlow()
 
-        fun emitState(state: SessionState) {
-            _sessionState.value = state
+        fun emitAccount(account: CarrierAccount) {
+            _state.value = AccountRegistryState(
+                accounts = listOf(account),
+                activeAccountId = account.id,
+                primaryAccountId = account.id,
+                isInitialized = true
+            )
         }
 
-        override suspend fun login(command: LoginCommand): Result<SessionCredentials> =
+        override suspend fun getState(): AccountRegistryState = _state.value
+        override suspend fun getAccount(accountId: AccountId): CarrierAccount? = _state.value.find(accountId)
+        override suspend fun getActiveAccount(): CarrierAccount? = _state.value.activeAccount
+        override suspend fun getPrimaryAccount(): CarrierAccount? = _state.value.primaryAccount
+        override suspend fun login(command: LoginCommand, alias: String?): Result<CarrierAccount> =
             Result.failure(UnsupportedOperationException())
-
-        override suspend fun clearSession() {
-            _sessionState.value = SessionState.Unauthenticated
-        }
-
+        override suspend fun switchActiveAccount(accountId: AccountId) {}
+        override suspend fun setPrimaryAccount(accountId: AccountId) {}
+        override suspend fun updateAlias(accountId: AccountId, alias: String) {}
+        override suspend fun updateAutoSyncSetting(accountId: AccountId, enabled: Boolean, baselineDate: String?) {}
+        override suspend fun markSessionInvalidated(accountId: AccountId) {}
+        override suspend fun removeAccount(accountId: AccountId, mode: AccountRemovalMode) {}
         override suspend fun <T> withUiaTokenRotation(
+            accountId: AccountId,
             block: suspend (accessToken: String) -> Result<Pair<T, String?>>
         ): Result<T> = Result.failure(UnsupportedOperationException())
     }
@@ -74,11 +113,12 @@ class WinningNumbersViewModelTest {
     )
 
     @Test
-    fun `auto reloads current period when auth session recovers from expired to authenticated`() = runBlocking {
+    fun `auto reloads current period when active account recovers from expired to valid`() = runBlocking {
         val period = BillingPeriod(2026, 6)
         var callCount = 0
         val repo = FakeWinningNumberRepository().apply {
-            handler = { _, _ ->
+            handler = { accountId, _, _ ->
+                assertEquals(accountA, accountId)
                 callCount++
                 if (callCount == 1) {
                     Result.success(WinningNumberFetchOutcome.SessionExpired("登入會話已失效 (代碼: -201)"))
@@ -87,11 +127,11 @@ class WinningNumbersViewModelTest {
                 }
             }
         }
-        val authRepo = FakeAuthRepository()
+        val accountRepo = FakeAccountRepository(makeAccount(invalidated = true))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val vm = WinningNumbersViewModel(
             winningNumberRepository = repo,
-            authRepository = authRepo,
+            accountRepository = accountRepo,
             defaultDispatcher = Dispatchers.Unconfined,
             externalScope = scope,
             currentPeriodProvider = { BillingPeriod(2026, 8) },
@@ -101,16 +141,8 @@ class WinningNumbersViewModelTest {
         delay(40)
         assertTrue(vm.uiState.value.contentState is WinningNumbersContentState.SessionExpired)
 
-        // 模擬登入成功後 sessionState 重新發出 Authenticated
-        authRepo.emitState(
-            SessionState.Authenticated(
-                SessionCredentials(
-                    account = "0912345678",
-                    payload = SessionPayload(sid = "sid_2", token = "tok_2", liat = Long.MAX_VALUE / 2),
-                    rawPayloadJson = "{}"
-                )
-            )
-        )
+        // 模擬重新驗證成功，該帳號恢復有效
+        accountRepo.emitAccount(makeAccount(token = "tok_2", invalidated = false))
 
         delay(40)
         assertTrue(vm.uiState.value.contentState is WinningNumbersContentState.Content)
@@ -126,7 +158,7 @@ class WinningNumbersViewModelTest {
     fun `switching period cancels previous in-flight request`() = runBlocking {
         val firstGate = CompletableDeferred<Unit>()
         val repo = FakeWinningNumberRepository().apply {
-            handler = { period, _ ->
+            handler = { _, period, _ ->
                 if (period == BillingPeriod(2026, 6)) {
                     firstGate.await()
                 }
@@ -137,7 +169,7 @@ class WinningNumbersViewModelTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val vm = WinningNumbersViewModel(
             winningNumberRepository = repo,
-            authRepository = FakeAuthRepository(),
+            accountRepository = FakeAccountRepository(makeAccount()),
             defaultDispatcher = Dispatchers.Unconfined,
             externalScope = scope,
             currentPeriodProvider = { BillingPeriod(2026, 8) },

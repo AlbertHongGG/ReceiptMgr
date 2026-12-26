@@ -19,7 +19,7 @@ import com.receiptmgr.app.domain.model.common.NotificationType
 import com.receiptmgr.app.domain.service.SystemNotifier
 
 /**
- * Android 系統通知實作：負責背景自動同步結果之通知列推播，並同步寫入 App 通知日誌。
+ * Android 系統通知實作：負責背景多帳號自動同步結果之通知列推播，並同步寫入 App 通知日誌。
  */
 class AndroidSystemNotifier(
     private val context: Context,
@@ -29,7 +29,7 @@ class AndroidSystemNotifier(
     companion object {
         const val CHANNEL_ID = "daily_auto_sync_channel"
         private const val CHANNEL_NAME = "每日自動記帳通知"
-        private const val CHANNEL_DESCRIPTION = "每日定時檢查發票、本地備份與自動匯入記帳軟體的執行結果通知"
+        private const val CHANNEL_DESCRIPTION = "每日定時檢查多載具發票、本地備份與自動匯入記帳軟體的執行結果通知"
         private const val NOTIFICATION_ID_AUTO_SYNC = 41001
     }
 
@@ -56,20 +56,20 @@ class AndroidSystemNotifier(
     ) {
         val summary = result.toSummaryMessage()
 
-        // 1. 無論是否彈出系統通知，一律寫入 App 通知日誌以便稽核查閱
         val logType = when (result) {
             is AutoSyncRunResult.Success -> NotificationType.SUCCESS
             is AutoSyncRunResult.PartialSuccess -> NotificationType.WARNING
             is AutoSyncRunResult.NoNewInvoices -> NotificationType.INFO
-            is AutoSyncRunResult.SkippedDisabled -> NotificationType.INFO
+            is AutoSyncRunResult.SkippedDisabled,
+            is AutoSyncRunResult.SkippedNoAccounts -> NotificationType.INFO
             is AutoSyncRunResult.SkippedSessionExpired -> NotificationType.WARNING
             is AutoSyncRunResult.Failed -> NotificationType.ERROR
         }
         notificationLogManager.logNotification(logType, "[自動記帳] $summary")
 
-        // 2. 定時背景檢查若「無新發票」或「已停用」採靜默策略，不半夜打擾使用者
         val shouldPostOsNotification = when (result) {
             is AutoSyncRunResult.SkippedDisabled -> false
+            is AutoSyncRunResult.SkippedNoAccounts,
             is AutoSyncRunResult.NoNewInvoices -> triggerSource == AutoSyncTriggerSource.MANUAL
             is AutoSyncRunResult.Success,
             is AutoSyncRunResult.PartialSuccess,
@@ -78,7 +78,6 @@ class AndroidSystemNotifier(
         }
         if (!shouldPostOsNotification) return
 
-        // 3. 檢查 Android 13+ 通知權限
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -91,8 +90,9 @@ class AndroidSystemNotifier(
 
         val title = when (result) {
             is AutoSyncRunResult.Success -> "發票自動記帳完成"
-            is AutoSyncRunResult.PartialSuccess -> "發票自動記帳部分完成"
+            is AutoSyncRunResult.PartialSuccess -> "發票自動記帳部分異常"
             is AutoSyncRunResult.NoNewInvoices -> "發票檢查完成"
+            is AutoSyncRunResult.SkippedNoAccounts -> "無啟用自動記帳的載具"
             is AutoSyncRunResult.SkippedSessionExpired -> "自動記帳已暫停（請重新登入）"
             is AutoSyncRunResult.Failed -> "發票自動記帳失敗"
             is AutoSyncRunResult.SkippedDisabled -> return

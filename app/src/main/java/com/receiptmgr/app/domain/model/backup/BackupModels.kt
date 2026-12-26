@@ -1,8 +1,28 @@
 package com.receiptmgr.app.domain.model.backup
 
+import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.export.ExportTarget
+import com.receiptmgr.app.domain.model.invoice.InvoiceDetail
 import com.receiptmgr.app.domain.model.invoice.InvoiceLineItem
 import kotlinx.serialization.Serializable
+
+/**
+ * 綁定帳號歸屬之發票完整明細值物件（供多帳號自動同步私有快照使用）。
+ */
+data class AccountInvoiceDetail(
+    val accountId: AccountId,
+    val detail: InvoiceDetail
+)
+
+/**
+ * 備份檔中非敏感帳號中繼資料（嚴格排除任何密碼、Token 與 ss_me）。
+ */
+@Serializable
+data class BackupAccountMeta(
+    val accountId: String,
+    val alias: String = "",
+    val barcode: String
+)
 
 /**
  * 單張發票之外部匯出紀錄備份模型。
@@ -14,10 +34,11 @@ data class BackupExportRecord(
 )
 
 /**
- * 備份檔中單張發票完整封裝（表頭 + 明細狀態 + 品項 + 匯出紀錄）。
+ * 備份檔中單張發票完整封裝（帳號歸屬 + 表頭 + 明細狀態 + 品項 + 匯出紀錄）。
  */
 @Serializable
 data class BackupInvoiceEntry(
+    val accountId: String,
     val invNum: String,
     val invPeriod: String,
     val sellerName: String,
@@ -34,7 +55,7 @@ data class BackupInvoiceEntry(
 )
 
 /**
- * ReceiptMgr 統一版本化備份封存檔案契約 (Canonical Schema v1)。
+ * ReceiptMgr 多帳號統一版本化備份封存檔案契約 (Canonical Schema v2)。
  * 同時供「使用者手動完整匯出／匯入」與「每日自動同步私有快照」共用。
  */
 @Serializable
@@ -42,11 +63,12 @@ data class InvoiceBackupArchive(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val appVersion: String = "",
     val exportedAtEpochMillis: Long,
+    val accounts: List<BackupAccountMeta> = emptyList(),
     val invoiceCount: Int,
     val invoices: List<BackupInvoiceEntry>
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
@@ -71,6 +93,7 @@ data class BackupExportSummary(
  */
 data class BackupImportPreview(
     val archive: InvoiceBackupArchive,
+    val accountCount: Int,
     val totalInvoices: Int,
     val detailedInvoices: Int,
     val startPeriodLabel: String?,
@@ -92,7 +115,7 @@ data class BackupImportSummary(
         if (newlyAddedCount > 0) parts.add("新增 $newlyAddedCount 筆")
         if (detailsUpgradedCount > 0) parts.add("補齊明細 $detailsUpgradedCount 筆")
         if (parts.isEmpty()) {
-            return "備份已同步$skippedExistingCount 筆皆已存在"
+            return "備份已同步（$skippedExistingCount 筆皆已存在）"
         }
         return "匯入完成：${parts.joinToString(" · ")}"
     }
