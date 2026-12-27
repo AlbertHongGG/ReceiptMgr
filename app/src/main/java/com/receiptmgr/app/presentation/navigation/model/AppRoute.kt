@@ -31,6 +31,10 @@ sealed interface AppRoute {
         override val key: String = "route_account_management"
     }
 
+    data class AccountDetail(val accountId: AccountId) : AppRoute {
+        override val key: String = "route_account_detail_${accountId.value}"
+    }
+
     data object Settings : AppRoute {
         override val key: String = "route_settings"
     }

@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.receiptmgr.app.presentation.features.accounts.AccountDetailScreen
 import com.receiptmgr.app.presentation.features.accounts.AccountManagementScreen
 import com.receiptmgr.app.presentation.features.accounts.AccountManagementViewModel
 import com.receiptmgr.app.presentation.features.home.HomeScreen
@@ -144,6 +145,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                         is AppRoute.AccountManagement -> {
                                             AccountManagementScreen(viewModel = accountManagementViewModel)
+                                        }
+                                        is AppRoute.AccountDetail -> {
+                                            AccountDetailScreen(
+                                                accountId = route.accountId,
+                                                viewModel = accountManagementViewModel
+                                            )
                                         }
                                         is AppRoute.Settings -> {
                                             SettingsScreen(viewModel = settingsViewModel)

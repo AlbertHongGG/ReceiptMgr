@@ -19,8 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,7 +31,7 @@ import com.receiptmgr.app.domain.model.auth.CarrierAccount
 import com.receiptmgr.app.presentation.theme.AppColors
 
 /**
- * 共用極簡載具帳號列元件（僅顯示狀態圓點、別名、主帳號膠囊、條碼與效期狀態）。
+ * 共用極簡載具帳號列元件（僅顯示狀態圓點、別名、微型「主要」標籤、條碼與效期狀態）。
  * 不耦合外框容器與點擊行為，由呼叫端自行包覆於卡片或清單分組內。
  */
 @Composable
@@ -41,8 +44,8 @@ fun CarrierAccountRow(
 ) {
     val textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight
     val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-    val badgeBg = if (isDark) Color.White else AppColors.textPrimaryLight
-    val badgeText = if (isDark) Color.Black else Color.White
+    val badgeBg = if (isDark) Color.White.copy(alpha = 0.12f) else AppColors.primary.copy(alpha = 0.09f)
+    val badgeText = if (isDark) Color.White.copy(alpha = 0.85f) else AppColors.primary
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -75,15 +78,25 @@ fun CarrierAccountRow(
                 if (isPrimary) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(5.dp))
                             .background(badgeBg)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "主帳號",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeText
+                            text = "主要",
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeText,
+                                platformStyle = PlatformTextStyle(
+                                    includeFontPadding = false
+                                ),
+                                lineHeightStyle = LineHeightStyle(
+                                    alignment = LineHeightStyle.Alignment.Center,
+                                    trim = LineHeightStyle.Trim.Both
+                                )
+                            )
                         )
                     }
                 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,9 +28,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * 沉浸式下拉刪除抽屜容器 (SwipeToConfirmDrawer)。
- * 1:1 復刻 LensWise 規範：
- * 採用 24dp 頂部大圓角，頂部 40x4dp 指示條，置中 13sp Bold 標題，
- * 內嵌具備「雙段文字反饋」與「垃圾桶圖標轉場」的 [SwipeToObliterateButton]。
+ * 採用 24dp 頂部大圓角、置中指示條與標題，並支援可選 [extraContent] 插槽於說明與滑動條之間。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,6 +39,7 @@ fun SwipeToConfirmDrawer(
     sliderTitle: String = "SLIDE TO WIPE",
     confirmedTitle: String = "RELEASE TO CLEAR",
     activeColor: Color = Color(0xFFEF4444),
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -96,7 +96,13 @@ fun SwipeToConfirmDrawer(
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            if (extraContent != null) {
+                Spacer(modifier = Modifier.height(20.dp))
+                extraContent()
+                Spacer(modifier = Modifier.height(24.dp))
+            } else {
+                Spacer(modifier = Modifier.height(32.dp))
+            }
 
             SwipeToObliterateButton(
                 title = sliderTitle,
