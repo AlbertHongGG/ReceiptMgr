@@ -54,16 +54,6 @@ data class CarrierAccount(
             .ifBlank { credentials.nickName.trim() }
             .ifBlank { barcode }
 
-    val maskedPhone: String
-        get() {
-            val raw = phone.trim()
-            return if (raw.length == 10 && raw.all { it.isDigit() }) {
-                "${raw.substring(0, 4)}***${raw.substring(7)}"
-            } else {
-                raw
-            }
-        }
-
     val isSessionValid: Boolean
         get() = !sessionInvalidated && !credentials.isExpired && credentials.ssMe.isNotBlank()
 

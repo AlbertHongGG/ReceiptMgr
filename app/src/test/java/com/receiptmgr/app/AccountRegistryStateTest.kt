@@ -46,7 +46,6 @@ class AccountRegistryStateTest {
         assertEquals(personal.id, s1.activeAccountId)
         assertEquals(personal.id, s1.primaryAccountId)
         assertEquals("私人手機", personal.displayName)
-        assertEquals("0912***678", personal.maskedPhone)
 
         val (s2, work) = s1.upsertLogin(
             credentials = validCredentials("0987654321", "/work001"),

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,15 +46,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.receiptmgr.app.domain.model.auth.AccountId
 import com.receiptmgr.app.domain.model.auth.AccountRemovalMode
 import com.receiptmgr.app.domain.model.auth.CarrierAccount
 import com.receiptmgr.app.presentation.components.AppSwitch
+import com.receiptmgr.app.presentation.components.CarrierAccountRow
 import com.receiptmgr.app.presentation.components.ImmersiveBottomSheet
 import com.receiptmgr.app.presentation.components.ImmersiveScaffold
 import com.receiptmgr.app.presentation.components.PremiumConfigHeader
@@ -75,6 +72,7 @@ fun AccountManagementScreen(
     val navigator = LocalCupertinoNavigator.current
     val state by viewModel.accountsState.collectAsState()
     val isDark = isSystemInDarkTheme()
+    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
 
     var selectedAccountId by remember { mutableStateOf<AccountId?>(null) }
     var pendingRemovalAccount by remember { mutableStateOf<CarrierAccount?>(null) }
@@ -97,14 +95,14 @@ fun AccountManagementScreen(
                 if (state.accounts.isEmpty()) {
                     PremiumEmptyState(
                         title = "尚未綁定載具",
-                        description = "點擊下方按鈕新增第一組財政部手機載具帳號",
+                        description = "點擊下方按鈕新增財政部手機載具帳號",
                         icon = Icons.Outlined.AccountCircle,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 64.dp, bottom = 120.dp)
                     )
                 } else {
-                    SettingsSection(title = "已連結載具（${state.accounts.size}）") {
+                    SettingsSection(title = "已連結載具") {
                         state.accounts.forEachIndexed { index, account ->
                             if (index > 0) {
                                 HorizontalDivider(
@@ -112,25 +110,24 @@ fun AccountManagementScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
-                            AccountListItem(
+                            CarrierAccountRow(
                                 account = account,
-                                isActive = state.isActive(account.id),
                                 isPrimary = state.isPrimary(account.id),
                                 isDark = isDark,
-                                onClick = { selectedAccountId = account.id }
+                                modifier = Modifier
+                                    .clickable { selectedAccountId = account.id }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                trailing = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "主帳號固定供桌面載具小工具與系統預設對象使用；自動記帳則會於每日排程自動處理所有已啟用帳號。",
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight,
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                    )
 
                     Spacer(modifier = Modifier.height(120.dp))
                 }
@@ -183,14 +180,9 @@ fun AccountManagementScreen(
         if (selectedAccount != null) {
             AccountDetailActionSheet(
                 account = selectedAccount,
-                isActive = state.isActive(selectedAccount.id),
                 isPrimary = state.isPrimary(selectedAccount.id),
                 onSaveAlias = { newAlias ->
                     viewModel.updateAlias(selectedAccount.id, newAlias)
-                },
-                onSwitchActive = {
-                    viewModel.switchActiveAccount(selectedAccount.id)
-                    selectedAccountId = null
                 },
                 onSetPrimary = {
                     viewModel.setPrimaryAccount(selectedAccount.id)
@@ -227,124 +219,12 @@ fun AccountManagementScreen(
     }
 }
 
-@Composable
-private fun AccountListItem(
-    account: CarrierAccount,
-    isActive: Boolean,
-    isPrimary: Boolean,
-    isDark: Boolean,
-    onClick: () -> Unit
-) {
-    val textPrimary = if (isDark) AppColors.textPrimaryDark else AppColors.textPrimaryLight
-    val textSecondary = if (isDark) AppColors.textSecondaryDark else AppColors.textSecondaryLight
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(if (account.isSessionValid) AppColors.success else AppColors.danger)
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = account.displayName,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                if (isPrimary) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isDark) Color.White else AppColors.textPrimaryLight)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "主帳號",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color.Black else Color.White
-                        )
-                    }
-                }
-
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "檢視中",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = textSecondary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "${account.barcode} · ${account.maskedPhone}",
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                color = textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            val authText = if (account.isSessionValid) "有效 ${account.remainingDays} 天" else "憑證已過期"
-            val syncText = if (account.autoSyncEnabled) {
-                "自動記帳開啟（${formatBaselineShort(account.autoSyncBaselineDate)} 起）"
-            } else {
-                "自動記帳已停用"
-            }
-            Text(
-                text = "$authText · $syncText",
-                fontSize = 11.sp,
-                color = if (account.isSessionValid) textSecondary else AppColors.danger
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = textSecondary,
-            modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountDetailActionSheet(
     account: CarrierAccount,
-    isActive: Boolean,
     isPrimary: Boolean,
     onSaveAlias: (String) -> Unit,
-    onSwitchActive: () -> Unit,
     onSetPrimary: () -> Unit,
     onToggleAutoSync: (Boolean) -> Unit,
     onReauthenticate: () -> Unit,
@@ -365,7 +245,6 @@ private fun AccountDetailActionSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 別名編輯列
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +281,6 @@ private fun AccountDetailActionSheet(
                 }
             }
 
-            // 操作項目卡片
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -410,22 +288,11 @@ private fun AccountDetailActionSheet(
                     .background(Color(0xFFF8FAFC))
                     .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(16.dp))
             ) {
-                if (!isActive) {
-                    SheetActionRow(
-                        icon = Icons.Outlined.CheckCircle,
-                        iconTint = AppColors.primary,
-                        title = "切換為目前檢視帳號",
-                        subtitle = "首頁條碼與發票清單將切換至此載具",
-                        onClick = onSwitchActive
-                    )
-                    HorizontalDivider(color = Color(0xFFE2E8F0), modifier = Modifier.padding(horizontal = 14.dp))
-                }
-
                 SheetActionRow(
                     icon = if (isPrimary) Icons.Filled.Star else Icons.Outlined.StarOutline,
                     iconTint = if (isPrimary) AppColors.warning else AppColors.primary,
                     title = if (isPrimary) "目前為主帳號" else "設為主帳號",
-                    subtitle = "桌面載具條碼小工具固定顯示主帳號",
+                    subtitle = "桌面小工具預設載具",
                     onClick = if (isPrimary) null else onSetPrimary
                 )
 
@@ -446,13 +313,13 @@ private fun AccountDetailActionSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "參與每日自動記帳",
+                            text = "每日自動記帳",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = AppColors.textPrimaryLight
                         )
                         Text(
-                            text = "基準日 ${formatBaselineShort(account.autoSyncBaselineDate)} 起之新發票自動匯入",
+                            text = "自 ${formatBaselineShort(account.autoSyncBaselineDate)} 起",
                             fontSize = 11.sp,
                             color = AppColors.textSecondaryLight
                         )
@@ -469,7 +336,7 @@ private fun AccountDetailActionSheet(
                     icon = Icons.Default.Key,
                     iconTint = AppColors.primary,
                     title = "重新驗證登入",
-                    subtitle = if (account.isSessionValid) "刷新 180 天憑證效期" else "憑證已過期，點擊重新登入",
+                    subtitle = if (account.isSessionValid) "刷新憑證效期" else "憑證已過期",
                     onClick = onReauthenticate
                 )
 
@@ -478,8 +345,8 @@ private fun AccountDetailActionSheet(
                 SheetActionRow(
                     icon = Icons.Default.DeleteOutline,
                     iconTint = AppColors.danger,
-                    title = "移除此載具帳號",
-                    subtitle = "登出並選擇是否保留本地歷史發票",
+                    title = "移除帳號",
+                    subtitle = "登出並管理本地資料",
                     titleColor = AppColors.danger,
                     onClick = onRequestRemove
                 )
@@ -541,12 +408,12 @@ private fun RemoveAccountModeDialog(
     if (readyToSwipe) {
         val desc = when (selectedMode) {
             AccountRemovalMode.CREDENTIALS_ONLY ->
-                "將登出「${account.displayName}」並清除憑證，本地已保存的歷史發票仍會保留。"
+                "登出「${account.displayName}」，保留本地發票紀錄。"
             AccountRemovalMode.CREDENTIALS_AND_INVOICES ->
-                "將登出「${account.displayName}」並永久刪除該帳號底下的本地發票與明細。"
+                "登出「${account.displayName}」，並永久刪除該帳號本地發票。"
         }
         SwipeToConfirmDrawer(
-            title = "確認移除載具帳號",
+            title = "確認移除帳號",
             description = desc,
             sliderTitle = "SLIDE TO REMOVE",
             onConfirm = onConfirm,
@@ -561,15 +428,15 @@ private fun RemoveAccountModeDialog(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RemovalModeOption(
-                    title = "僅清除登入憑證（保留歷史發票）",
-                    subtitle = "重新登入同一載具後即可再次瀏覽既有發票紀錄",
+                    title = "僅清除憑證",
+                    subtitle = "保留本地歷史發票紀錄",
                     selected = selectedMode == AccountRemovalMode.CREDENTIALS_ONLY,
                     onClick = { onSelectMode(AccountRemovalMode.CREDENTIALS_ONLY) }
                 )
 
                 RemovalModeOption(
-                    title = "清除憑證並刪除該帳號本地發票",
-                    subtitle = "同時移除此帳號底下的發票表頭、品項明細與匯出紀錄",
+                    title = "清除憑證與本地發票",
+                    subtitle = "一併刪除發票、明細與匯出紀錄",
                     selected = selectedMode == AccountRemovalMode.CREDENTIALS_AND_INVOICES,
                     onClick = { onSelectMode(AccountRemovalMode.CREDENTIALS_AND_INVOICES) }
                 )

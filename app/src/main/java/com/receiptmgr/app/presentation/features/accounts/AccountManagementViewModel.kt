@@ -19,14 +19,6 @@ class AccountManagementViewModel(
     val accountsState: StateFlow<AccountRegistryState> = accountRepository.accountsState
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccountRegistryState.Uninitialized)
 
-    fun switchActiveAccount(accountId: AccountId) {
-        viewModelScope.launch {
-            val target = accountRepository.getAccount(accountId) ?: return@launch
-            accountRepository.switchActiveAccount(accountId)
-            NotificationController.showInfo("已切換檢視「${target.displayName}」")
-        }
-    }
-
     fun setPrimaryAccount(accountId: AccountId) {
         viewModelScope.launch {
             val target = accountRepository.getAccount(accountId) ?: return@launch
